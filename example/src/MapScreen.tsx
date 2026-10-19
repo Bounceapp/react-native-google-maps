@@ -22,6 +22,9 @@ const PINS = {
 
 const MAP_TYPES: MapType[] = ['normal', 'satellite', 'hybrid', 'terrain'];
 
+// TEST-NET-1 (RFC 5737): nothing answers there, so this icon stays loading until the timeout.
+const NEVER_LOADS = { uri: 'https://192.0.2.1/pin.png' };
+
 type Props = NativeStackScreenProps<RootStackParamList, 'Map'>;
 
 export function MapScreen({ navigation, route }: Props) {
@@ -34,10 +37,12 @@ export function MapScreen({ navigation, route }: Props) {
   const [mapType, setMapType] = useState<MapType>('normal');
   const [status, setStatus] = useState('loading');
   const [lastEvent, setLastEvent] = useState('none');
+  // An extra pin created with an icon that never loads, then switched to a loaded one.
+  const [latePin, setLatePin] = useState<'loading' | 'loaded' | null>(null);
 
   const markers = useMemo<MarkerData[]>(
-    () =>
-      stores.map((store, i) => {
+    () => [
+      ...stores.map((store, i): MarkerData => {
         const focused = store.id === focusedId;
         return {
           id: store.id,
@@ -51,7 +56,20 @@ export function MapScreen({ navigation, route }: Props) {
           collisionBehavior: focused ? 'requiredAndHidesOptional' : undefined,
         };
       }),
-    [stores, focusedId]
+      ...(latePin
+        ? [
+            {
+              id: 'late',
+              coordinate: LISBON,
+              // The blue pin at its own size is already loaded: half the stores use it.
+              icon: latePin === 'loading' ? NEVER_LOADS : PINS.blue,
+              zIndex: 20,
+              accessibilityLabel: 'Late pin',
+            },
+          ]
+        : []),
+    ],
+    [stores, focusedId, latePin]
   );
 
   const polylines = useMemo<PolylineData[]>(
@@ -182,6 +200,14 @@ export function MapScreen({ navigation, route }: Props) {
             onPress={() =>
               setMapType((t) => MAP_TYPES[(MAP_TYPES.indexOf(t) + 1) % MAP_TYPES.length])
             }
+          />
+          <Button
+            title="Icon swap"
+            testID="late-pin"
+            onPress={() => {
+              setLatePin('loading');
+              setTimeout(() => setLatePin('loaded'), 1000);
+            }}
           />
           <Button
             title="Open focused"

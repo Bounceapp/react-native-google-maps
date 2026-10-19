@@ -120,6 +120,10 @@ installed side by side.
   Android: build with `-PreactNativeDevServerPort=8082` (the `RCT_METRO_PORT` env var does
   nothing) and `adb reverse tcp:8082 tcp:8082`. iOS simulator:
   `xcrun simctl spawn <udid> defaults write com.usebounce.googlemaps.example RCT_jsLocation localhost:8082`.
+- **The memory script needs a debuggable app.** It forces a GC with `run-as <app> kill -10`;
+  a plain `adb shell kill` gets "Operation not permitted" for any app. Debug builds are
+  debuggable, and `example/plugins/withDebuggableRelease.js` makes the example's release build
+  debuggable too (it is never shipped). The script fails up front if `run-as` doesn't work.
 - **A physical phone may be plugged in.** Always target the emulator with
   `ANDROID_SERIAL=emulator-5554` / `maestro --device`. Don't install onto the user's device.
 - **API keys live in `example/.env` (gitignored).** `.env.example` is committed and must stay

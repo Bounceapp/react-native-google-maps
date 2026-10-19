@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "RN Google Maps Bench",
+    "slug": "react-native-google-maps-bench",
+    "scheme": "rngooglemapsbench",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.usebounce.googlemaps.bench"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.usebounce.googlemaps.bench"
+    }
+  }
+}

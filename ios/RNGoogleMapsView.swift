@@ -1,0 +1,459 @@
+import ExpoModulesCore
+import GoogleMaps
+import UIKit.UIGestureRecognizerSubclass
+
+final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
+  // Props. Applied in onPropsUpdated, after each batch of prop changes.
+  var initialCamera: CameraRecord?
+  var mapId: String?
+  var mapStyle: String?
+  var mapType: String?
+  var padding: InsetsRecord?
+  var minZoom: Double?
+  var maxZoom: Double?
+  var showsUserLocation = false
+  var scrollEnabled = true
+  var zoomEnabled = true
+  var rotateEnabled = true
+  var tiltEnabled = true
+
+  let onMapReady = EventDispatcher()
+  let onMapPress = EventDispatcher()
+  let onMarkerPress = EventDispatcher()
+  let onCameraMoveStart = EventDispatcher()
+  let onCameraIdle = EventDispatcher()
+
+  private var mapView: GMSMapView?
+  private let touches = TouchRecorder()
+  private var readySent = false
+  private var applied = AppliedProps()
+  private var lastMoveWasGesture = false
+  private var dashZoom: Float = -1
+
+  private lazy var markers = FeatureLayer<MarkerRecord, GMSMarker>(
+    idOf: { $0.id },
+    create: { [unowned self] in createMarker($0) },
+    update: { [unowned self] in updateMarker($0, previous: $1, next: $2) },
+    remove: { $0.map = nil }
+  )
+
+  private lazy var polylines = FeatureLayer<PolylineRecord, GMSPolyline>(
+    idOf: { $0.id },
+    create: { [unowned self] in createPolyline($0) },
+    update: { [unowned self] handle, _, next in configure(handle, next) },
+    remove: { $0.map = nil }
+  )
+
+  // Shapes aren't tappable (the SDK default), so taps reach mapView(_:didTapAt:).
+  private lazy var polygons = FeatureLayer<PolygonRecord, GMSPolygon>(
+    idOf: { $0.id },
+    create: { [unowned self] in
+      let polygon = GMSPolygon()
+      configure(polygon, $0)
+      polygon.map = mapView
+      return polygon
+    },
+    update: { [unowned self] handle, _, next in configure(handle, next) },
+    remove: { $0.map = nil }
+  )
+
+  private lazy var circles = FeatureLayer<CircleRecord, GMSCircle>(
+    idOf: { $0.id },
+    create: { [unowned self] in
+      let circle = GMSCircle()
+      configure(circle, $0)
+      circle.map = mapView
+      return circle
+    },
+    update: { [unowned self] handle, _, next in configure(handle, next) },
+    remove: { $0.map = nil }
+  )
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    mapView?.frame = bounds
+    // onMapReady promises that the camera and bounds are readable, which needs a laid-out map:
+    // the projection is derived from the view's size. Wait a turn so JS event handlers are attached.
+    if !readySent, mapView != nil, !bounds.isEmpty {
+      readySent = true
+      // The size in points, so JS can fit bounds before its own onLayout event arrives.
+      let size = bounds.size
+      DispatchQueue.main.async { [weak self] in
+        self?.onMapReady(["width": size.width, "height": size.height])
+      }
+    }
+  }
+
+  // MARK: - Lifecycle
+
+  /// Creates the map on the first props batch, when the construction-only options are known.
+  func onPropsUpdated() {
+    guard let mapView else { return createMap() }
+    applyProps(mapView)
+  }
+
+  /// GMSMapView traps unless GMSServices was given a key first. Expo's `ios.config.googleMapsApiKey`
+  /// puts that call in the AppDelegate, but only through its react-native-maps plugin, and a
+  /// module's OnCreate isn't guaranteed to run before the first view, so provide it here, once,
+  /// from the Info.plist key that config (or the app itself) writes.
+  private static let servicesConfigured: Void = {
+    if let key = Bundle.main.object(forInfoDictionaryKey: "GMSApiKey") as? String, !key.isEmpty {
+      _ = GMSServices.provideAPIKey(key)
+    }
+  }()
+
+  private func createMap() {
+    _ = Self.servicesConfigured
+    let options = GMSMapViewOptions()
+    options.frame = bounds
+    if let initialCamera { options.camera = camera(from: initialCamera, current: nil) }
+    if let mapId { options.mapID = GMSMapID(identifier: mapId) }
+
+    let view = GMSMapView(options: options)
+    view.delegate = self
+    view.settings.myLocationButton = false
+    view.settings.indoorPicker = false
+    view.settings.compassButton = false
+    // Markers with an accessibilityLabel become VoiceOver (and E2E) elements.
+    view.accessibilityElementsHidden = false
+    view.addGestureRecognizer(touches)
+    addSubview(view)
+    mapView = view
+    applyProps(view)
+    setNeedsLayout()
+  }
+
+  deinit {
+    // GMSMapView and its overlays hold each other strongly; clear() breaks that so the map can be
+    // freed. Don't touch the feature layers here: a lazy layer that was never used would be
+    // created now, and forming its `unowned self` capture during deallocation is a fatal error.
+    MainActor.assumeIsolated {
+      mapView?.clear()
+      mapView?.delegate = nil
+    }
+  }
+
+  // MARK: - Props
+
+  private struct AppliedProps: Equatable {
+    var mapStyle: String?
+    // A new GMSMapView is already .normal.
+    var mapType: GMSMapViewType = .normal
+    var padding: UIEdgeInsets?
+    var minZoom: Double?
+    var maxZoom: Double?
+  }
+
+  private func applyProps(_ mapView: GMSMapView) {
+    let next = AppliedProps(
+      mapStyle: mapStyle,
+      mapType: mapViewType(mapType),
+      padding: padding.map { UIEdgeInsets(top: $0.top, left: $0.left, bottom: $0.bottom, right: $0.right) } ?? .zero,
+      minZoom: minZoom,
+      maxZoom: maxZoom
+    )
+    if next.mapStyle != applied.mapStyle {
+      mapView.mapStyle = next.mapStyle.flatMap { try? GMSMapStyle(jsonString: $0) }
+    }
+    if next.mapType != applied.mapType { mapView.mapType = next.mapType }
+    if next.padding != applied.padding { mapView.padding = next.padding ?? .zero }
+    if next.minZoom != applied.minZoom || next.maxZoom != applied.maxZoom {
+      mapView.setMinZoom(Float(next.minZoom ?? Double(kGMSMinZoomLevel)), maxZoom: Float(next.maxZoom ?? Double(kGMSMaxZoomLevel)))
+    }
+    applied = next
+
+    mapView.isMyLocationEnabled = showsUserLocation
+    mapView.settings.scrollGestures = scrollEnabled
+    mapView.settings.zoomGestures = zoomEnabled
+    mapView.settings.rotateGestures = rotateEnabled
+    mapView.settings.tiltGestures = tiltEnabled
+  }
+
+  private func mapViewType(_ name: String?) -> GMSMapViewType {
+    switch name {
+    case "satellite": .satellite
+    case "hybrid": .hybrid
+    case "terrain": .terrain
+    default: .normal
+    }
+  }
+
+  // MARK: - Markers & shapes
+
+  func applyMarkers(_ diff: MarkerDiffRecord) {
+    markers.apply(upserts: diff.upserts, removes: diff.removes)
+  }
+
+  func applyPolylines(_ diff: PolylineDiffRecord) {
+    polylines.apply(upserts: diff.upserts, removes: diff.removes)
+  }
+
+  func applyPolygons(_ diff: PolygonDiffRecord) {
+    polygons.apply(upserts: diff.upserts, removes: diff.removes)
+  }
+
+  func applyCircles(_ diff: CircleDiffRecord) {
+    circles.apply(upserts: diff.upserts, removes: diff.removes)
+  }
+
+  private func createMarker(_ data: MarkerRecord) -> GMSMarker {
+    let marker = GMSMarker(position: CLLocationCoordinate2D(latitude: data.latitude, longitude: data.longitude))
+    marker.userData = data.id
+    configure(marker, data)
+    if let icon = data.icon {
+      if let image = IconLoader.shared.cached(icon) {
+        marker.icon = image
+        marker.map = mapView
+      } else {
+        // Off the map until its icon is loaded, so the default red pin never flashes.
+        loadIcon(icon, for: marker, id: data.id)
+      }
+    } else {
+      marker.map = mapView
+    }
+    return marker
+  }
+
+  /// Sets only what changed: every GMSMarker setter invalidates, and the title ones touch VoiceOver.
+  private func updateMarker(_ marker: GMSMarker, previous: MarkerRecord, next: MarkerRecord) {
+    if previous.latitude != next.latitude || previous.longitude != next.longitude {
+      marker.position = CLLocationCoordinate2D(latitude: next.latitude, longitude: next.longitude)
+    }
+    if previous.anchorX != next.anchorX || previous.anchorY != next.anchorY {
+      marker.groundAnchor = CGPoint(x: next.anchorX, y: next.anchorY)
+    }
+    if previous.zIndex != next.zIndex { marker.zIndex = Int32(next.zIndex) }
+    if previous.opacity != next.opacity { marker.opacity = Float(next.opacity) }
+    if previous.rotation != next.rotation { marker.rotation = next.rotation }
+    if previous.flat != next.flat { marker.isFlat = next.flat }
+    if previous.tappable != next.tappable { marker.isTappable = next.tappable }
+    if previous.accessibilityLabel != next.accessibilityLabel {
+      marker.title = next.accessibilityLabel
+      marker.accessibilityLabel = next.accessibilityLabel
+    }
+    guard previous.icon?.key != next.icon?.key else { return }
+    if let icon = next.icon {
+      // Keep showing the previous icon until the new one is ready.
+      if let image = IconLoader.shared.cached(icon) { marker.icon = image } else { loadIcon(icon, for: marker, id: next.id) }
+    } else {
+      marker.icon = nil
+      marker.map = mapView
+    }
+  }
+
+  private func configure(_ marker: GMSMarker, _ data: MarkerRecord) {
+    marker.groundAnchor = CGPoint(x: data.anchorX, y: data.anchorY)
+    marker.zIndex = Int32(data.zIndex)
+    marker.opacity = Float(data.opacity)
+    marker.rotation = data.rotation
+    marker.isFlat = data.flat
+    marker.isTappable = data.tappable
+    marker.title = data.accessibilityLabel
+    marker.accessibilityLabel = data.accessibilityLabel
+  }
+
+  private func loadIcon(_ icon: IconRecord, for marker: GMSMarker, id: String) {
+    IconLoader.shared.load(icon) { [weak self, weak marker] image in
+      guard let self, let marker else { return }
+      // The marker may have been removed, or given another icon, while this one loaded.
+      guard markers.handle(id) === marker, markers.data(id)?.icon?.key == icon.key else { return }
+      if let image { marker.icon = image }
+      marker.map = mapView
+    }
+  }
+
+  private func createPolyline(_ data: PolylineRecord) -> GMSPolyline {
+    let polyline = GMSPolyline()
+    configure(polyline, data)
+    polyline.map = mapView
+    return polyline
+  }
+
+  private func configure(_ polyline: GMSPolyline, _ data: PolylineRecord) {
+    polyline.path = path(data.coordinates)
+    polyline.strokeColor = color(fromARGB: data.color)
+    polyline.strokeWidth = data.width
+    polyline.geodesic = data.geodesic
+    polyline.zIndex = Int32(data.zIndex)
+    applyDashes(polyline, data)
+  }
+
+  private func configure(_ polygon: GMSPolygon, _ data: PolygonRecord) {
+    polygon.path = path(data.coordinates)
+    polygon.holes = data.holes.map(path)
+    polygon.fillColor = color(fromARGB: data.fillColor)
+    polygon.strokeColor = color(fromARGB: data.strokeColor)
+    polygon.strokeWidth = data.strokeWidth
+    polygon.geodesic = data.geodesic
+    polygon.zIndex = Int32(data.zIndex)
+  }
+
+  private func configure(_ circle: GMSCircle, _ data: CircleRecord) {
+    circle.position = CLLocationCoordinate2D(latitude: data.latitude, longitude: data.longitude)
+    circle.radius = data.radius
+    circle.fillColor = color(fromARGB: data.fillColor)
+    circle.strokeColor = color(fromARGB: data.strokeColor)
+    circle.strokeWidth = data.strokeWidth
+    circle.zIndex = Int32(data.zIndex)
+  }
+
+  private func path(_ flat: [Double]) -> GMSMutablePath {
+    let path = GMSMutablePath()
+    stride(from: 0, to: flat.count - 1, by: 2).forEach {
+      path.add(CLLocationCoordinate2D(latitude: flat[$0], longitude: flat[$0 + 1]))
+    }
+    return path
+  }
+
+  /// The iOS SDK measures dashes along the line in metres, not on screen, so convert the
+  /// point lengths at the current zoom and redo it when the zoom changes.
+  private func applyDashes(_ polyline: GMSPolyline, _ data: PolylineRecord) {
+    guard !data.dashPattern.isEmpty, let mapView, let path = polyline.path else {
+      polyline.spans = nil
+      return
+    }
+    let camera = mapView.camera
+    let metresPerPoint = 156_543.033_92 * cos(camera.target.latitude * .pi / 180) / pow(2, Double(camera.zoom))
+    let solid = GMSStrokeStyle.solidColor(color(fromARGB: data.color))
+    let clear = GMSStrokeStyle.solidColor(.clear)
+    let styles = data.dashPattern.indices.map { $0 % 2 == 0 ? solid : clear }
+    let lengths = data.dashPattern.map { NSNumber(value: $0 * metresPerPoint) }
+    polyline.spans = GMSStyleSpans(path, styles, lengths, .rhumb)
+  }
+
+  private func color(fromARGB value: Double) -> UIColor {
+    let argb = UInt32(truncatingIfNeeded: Int64(value))
+    return UIColor(
+      red: CGFloat((argb >> 16) & 0xff) / 255,
+      green: CGFloat((argb >> 8) & 0xff) / 255,
+      blue: CGFloat(argb & 0xff) / 255,
+      alpha: CGFloat((argb >> 24) & 0xff) / 255)
+  }
+
+  // MARK: - Camera
+
+  func animateCamera(_ record: CameraRecord, duration: Double, promise: Promise) {
+    guard let mapView else { return promise.reject("ERR_MAP_NOT_READY", "The map is not ready") }
+    let target = camera(from: record, current: mapView.camera)
+    if duration == 0 {
+      mapView.camera = target
+      return promise.resolve()
+    }
+    CATransaction.begin()
+    if duration > 0 { CATransaction.setAnimationDuration(duration / 1000) }
+    CATransaction.setCompletionBlock { promise.resolve() }
+    mapView.animate(to: target)
+    CATransaction.commit()
+  }
+
+  func getCamera() throws -> [String: Any] {
+    guard let mapView else { throw MapNotReadyException() }
+    return cameraDictionary(mapView.camera)
+  }
+
+  func getBounds() throws -> [String: Any] {
+    guard let mapView else { throw MapNotReadyException() }
+    return boundsDictionary(mapView)
+  }
+
+  private func camera(from record: CameraRecord, current: GMSCameraPosition?) -> GMSCameraPosition {
+    let target = record.center.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+      ?? current?.target ?? CLLocationCoordinate2D(latitude: 0, longitude: 0)
+    return GMSCameraPosition(
+      target: target,
+      zoom: record.zoom.map(Float.init) ?? current?.zoom ?? 0,
+      bearing: record.bearing ?? current?.bearing ?? 0,
+      viewingAngle: record.tilt ?? current?.viewingAngle ?? 0)
+  }
+
+  private func cameraDictionary(_ camera: GMSCameraPosition) -> [String: Any] {
+    [
+      "center": coordinateDictionary(camera.target),
+      "zoom": Double(camera.zoom),
+      "bearing": camera.bearing,
+      "tilt": camera.viewingAngle,
+    ]
+  }
+
+  private func boundsDictionary(_ mapView: GMSMapView) -> [String: Any] {
+    let bounds = GMSCoordinateBounds(region: mapView.projection.visibleRegion())
+    return ["northEast": coordinateDictionary(bounds.northEast), "southWest": coordinateDictionary(bounds.southWest)]
+  }
+
+  private func coordinateDictionary(_ c: CLLocationCoordinate2D) -> [String: Any] {
+    ["latitude": c.latitude, "longitude": c.longitude]
+  }
+
+  // MARK: - GMSMapViewDelegate
+
+  func mapView(_ mapView: GMSMapView, didTap marker: GMSMarker) -> Bool {
+    // The iOS SDK ignores zIndex when picking between overlapping markers, so a focused pin
+    // drawn on top can lose the tap to a neighbour underneath. Pick the topmost one ourselves.
+    let winner = touches.location.flatMap { topmostMarker(at: $0, in: mapView, sdkChoice: marker) } ?? marker
+    if let id = winner.userData as? String { onMarkerPress(["id": id]) }
+    // Returning true skips the SDK's default: centring the camera and opening an info window.
+    return true
+  }
+
+  private func topmostMarker(at point: CGPoint, in mapView: GMSMapView, sdkChoice: GMSMarker) -> GMSMarker? {
+    var best: GMSMarker?
+    markers.forEach { data, marker in
+      guard marker.map != nil, data.tappable else { return }
+      let size = marker.icon?.size ?? defaultMarkerSize
+      let anchor = mapView.projection.point(for: marker.position)
+      let frame = markerFrame(anchorPoint: anchor, size: size, groundAnchor: marker.groundAnchor)
+      guard frame.contains(point) else { return }
+      // On equal zIndex the SDK's own choice wins.
+      if best == nil || marker.zIndex > best!.zIndex || (marker.zIndex == best!.zIndex && marker === sdkChoice) {
+        best = marker
+      }
+    }
+    return best
+  }
+
+  func mapView(_ mapView: GMSMapView, didTapAt coordinate: CLLocationCoordinate2D) {
+    onMapPress(["coordinate": coordinateDictionary(coordinate)])
+  }
+
+  func mapView(_ mapView: GMSMapView, willMove gesture: Bool) {
+    lastMoveWasGesture = gesture
+    onCameraMoveStart(["gesture": gesture])
+  }
+
+  func mapView(_ mapView: GMSMapView, idleAt position: GMSCameraPosition) {
+    if abs(position.zoom - dashZoom) > 0.25 {
+      dashZoom = position.zoom
+      polylines.forEach { data, polyline in applyDashes(polyline, data) }
+    }
+    onCameraIdle(["camera": cameraDictionary(position), "bounds": boundsDictionary(mapView), "gesture": lastMoveWasGesture])
+  }
+}
+
+/// Size of the SDK's default red pin, used for hit testing markers without an icon.
+private let defaultMarkerSize = CGSize(width: 26, height: 40)
+
+/// Remembers where the last touch began without taking part in gesture recognition.
+final class TouchRecorder: UIGestureRecognizer, UIGestureRecognizerDelegate {
+  private(set) var location: CGPoint?
+
+  init() {
+    super.init(target: nil, action: nil)
+    cancelsTouchesInView = false
+    delaysTouchesBegan = false
+    delaysTouchesEnded = false
+    delegate = self
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    location = touches.first.map { $0.location(in: view) }
+    state = .failed
+  }
+
+  func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    true
+  }
+}
+
+final class MapNotReadyException: Exception, @unchecked Sendable {
+  override var reason: String { "The map is not ready" }
+}

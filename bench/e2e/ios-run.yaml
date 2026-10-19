@@ -1,0 +1,25 @@
+appId: ${APP_ID}
+name: Benchmark run (one library, one marker count); results are POSTed by the app
+---
+# A fresh process per measurement, keeping app data (tile cache).
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: "bench-${LIB}-${COUNT}"
+    timeout: 60000
+- tapOn:
+    id: "bench-${LIB}-${COUNT}"
+- extendedWaitUntil:
+    visible:
+      text: ".*phase:ready.*"
+    timeout: 120000
+# Same settle time as the Android harness.
+- waitForAnimationToEnd:
+    timeout: 2000
+- tapOn:
+    id: run
+- extendedWaitUntil:
+    visible:
+      text: ".*phase:done.*"
+    timeout: 120000

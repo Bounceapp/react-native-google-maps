@@ -1,0 +1,9 @@
+appId: ${APP_ID}
+name: Fresh process on the Home screen, keeping app data (tile cache)
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: bench-home
+    timeout: 60000

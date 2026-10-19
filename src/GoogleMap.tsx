@@ -1,0 +1,226 @@
+import { requireNativeView } from 'expo';
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
+import type { LayoutChangeEvent, NativeSyntheticEvent, ViewProps } from 'react-native';
+
+import { Differ, isEmptyDiff } from './internal/diff';
+import { fitBounds } from './internal/fitBounds';
+import { Ready } from './internal/ready';
+import {
+  toWireCircle,
+  toWireMarker,
+  toWirePolygon,
+  toWirePolyline,
+  type WireCircle,
+  type WireDiff,
+  type WireMarker,
+  type WirePolygon,
+  type WirePolyline,
+} from './internal/wire';
+import type {
+  Bounds,
+  Camera,
+  CameraEvent,
+  CircleData,
+  GoogleMapProps,
+  GoogleMapRef,
+  MapPressEvent,
+  MarkerData,
+  MarkerPressEvent,
+  PolygonData,
+  PolylineData,
+} from './types';
+
+type NativeEvent<T> = (event: NativeSyntheticEvent<T>) => void;
+
+type NativeProps = ViewProps &
+  Omit<
+    GoogleMapProps,
+    | 'style'
+    | 'markers'
+    | 'polylines'
+    | 'polygons'
+    | 'circles'
+    | 'mapStyle'
+    | 'onMapReady'
+    | 'onPress'
+    | 'onMarkerPress'
+    | 'onCameraMoveStart'
+    | 'onCameraIdle'
+    | 'gestureHandling'
+    | 'zoomControlsPosition'
+    | 'apiKey'
+    | 'language'
+  > & {
+    mapStyle?: string;
+    /** Carries the laid-out size in dp/pt, so fitBounds works before the JS onLayout event lands. */
+    onMapReady?: NativeEvent<{ width: number; height: number }>;
+    onMapPress?: NativeEvent<MapPressEvent>;
+    onMarkerPress?: NativeEvent<MarkerPressEvent>;
+    onCameraMoveStart?: NativeEvent<{ gesture: boolean }>;
+    onCameraIdle?: NativeEvent<CameraEvent>;
+    ref?: Ref<NativeMethods>;
+  };
+
+type NativeMethods = {
+  applyMarkers: (diff: WireDiff<WireMarker>) => Promise<void>;
+  applyPolylines: (diff: WireDiff<WirePolyline>) => Promise<void>;
+  applyPolygons: (diff: WireDiff<WirePolygon>) => Promise<void>;
+  applyCircles: (diff: WireDiff<WireCircle>) => Promise<void>;
+  animateCamera: (camera: Partial<Camera>, duration: number) => Promise<void>;
+  getCamera: () => Promise<Required<Camera>>;
+  getBounds: () => Promise<Bounds>;
+};
+
+const NativeGoogleMap = requireNativeView<NativeProps>('RNGoogleMaps');
+
+export function GoogleMap({
+  ref,
+  markers,
+  polylines,
+  polygons,
+  circles,
+  mapStyle,
+  onMapReady,
+  onPress,
+  onMarkerPress,
+  onCameraMoveStart,
+  onCameraIdle,
+  // Web only.
+  gestureHandling: _gestureHandling,
+  zoomControlsPosition: _zoomControlsPosition,
+  apiKey: _apiKey,
+  language: _language,
+  ...props
+}: GoogleMapProps & { ref?: Ref<GoogleMapRef> }) {
+  const nativeRef = useRef<NativeMethods>(null);
+  const size = useRef({ width: 0, height: 0 });
+  const [markerDiffer] = useState(() => new Differ<MarkerData, WireMarker>(toWireMarker));
+  const [polylineDiffer] = useState(() => new Differ<PolylineData, WirePolyline>(toWirePolyline));
+  const [polygonDiffer] = useState(() => new Differ<PolygonData, WirePolygon>(toWirePolygon));
+  const [circleDiffer] = useState(() => new Differ<CircleData, WireCircle>(toWireCircle));
+
+  // Nothing can be sent before the native view is mounted. On Android, Fabric mounts on the UI
+  // thread after JS commits, so even layout effects can be too early. onMapReady is the first
+  // moment the view (and the map) is known to exist; diffs start flowing from there.
+  const [ready] = useState(() => new Ready());
+  useEffect(() => {
+    ready.reopen();
+    return () => ready.close();
+  }, [ready]);
+
+  // Read by handlers and the ref, which outlive the render they were created in. Declared before
+  // the sync effects so they see this commit's values.
+  const latest = useRef({ markers, polylines, polygons, circles, props });
+  useLayoutEffect(() => {
+    latest.current = { markers, polylines, polygons, circles, props };
+  });
+
+  const sync = <Source extends { id: string }, Wire extends { id: string }>(
+    differ: Differ<Source, Wire>,
+    items: Source[] | undefined,
+    apply: (native: NativeMethods, diff: WireDiff<Wire>) => Promise<void>
+  ) => {
+    if (!ready.settled || !nativeRef.current) return;
+    const diff = differ.next(items);
+    if (!isEmptyDiff(diff)) apply(nativeRef.current, diff).catch(warn);
+  };
+  const syncMarkers = () =>
+    sync(markerDiffer, latest.current.markers, (n, diff) => n.applyMarkers(diff));
+  const syncPolylines = () =>
+    sync(polylineDiffer, latest.current.polylines, (n, diff) => n.applyPolylines(diff));
+  const syncPolygons = () =>
+    sync(polygonDiffer, latest.current.polygons, (n, diff) => n.applyPolygons(diff));
+  const syncCircles = () =>
+    sync(circleDiffer, latest.current.circles, (n, diff) => n.applyCircles(diff));
+
+  useLayoutEffect(syncMarkers, [markers]);
+  useLayoutEffect(syncPolylines, [polylines]);
+  useLayoutEffect(syncPolygons, [polygons]);
+  useLayoutEffect(syncCircles, [circles]);
+
+  const handleMapReady = (e: NativeSyntheticEvent<{ width: number; height: number }>) => {
+    // Native is laid out by now; JS's own onLayout event may still be on its way.
+    const { width, height } = e.nativeEvent;
+    if (width && height) size.current = { width, height };
+    ready.resolve();
+    syncMarkers();
+    syncPolylines();
+    syncPolygons();
+    syncCircles();
+    onMapReady?.();
+  };
+
+  const whenReady = async () => {
+    await ready.promise;
+    return native(nativeRef);
+  };
+
+  useImperativeHandle(
+    ref,
+    (): GoogleMapRef => ({
+      animateCamera: async (camera, options) =>
+        (await whenReady()).animateCamera(camera, options?.duration ?? -1),
+      fitBounds: async (coordinates, options) => {
+        const { padding, minZoom, maxZoom } = latest.current.props;
+        const camera = fitBounds({
+          coordinates,
+          size: size.current,
+          insets: toInsets(options?.padding),
+          mapPadding: padding,
+          sdkAppliesPadding: true,
+          minZoom,
+          maxZoom,
+        });
+        if (!camera) return;
+        await (
+          await whenReady()
+        ).animateCamera({ ...camera, bearing: 0, tilt: 0 }, options?.animated === false ? 0 : -1);
+      },
+      getCamera: async () => (await whenReady()).getCamera(),
+      getBounds: async () => (await whenReady()).getBounds(),
+    }),
+    []
+  );
+
+  const mapStyleJson = useMemo(() => (mapStyle ? JSON.stringify(mapStyle) : undefined), [mapStyle]);
+
+  return (
+    <NativeGoogleMap
+      ref={nativeRef}
+      {...props}
+      onLayout={(e: LayoutChangeEvent) => {
+        size.current = e.nativeEvent.layout;
+        props.onLayout?.(e);
+      }}
+      mapStyle={mapStyleJson}
+      onMapReady={handleMapReady}
+      onMapPress={onPress && ((e) => onPress(e.nativeEvent))}
+      onMarkerPress={onMarkerPress && ((e) => onMarkerPress(e.nativeEvent))}
+      onCameraMoveStart={onCameraMoveStart && ((e) => onCameraMoveStart(e.nativeEvent))}
+      onCameraIdle={onCameraIdle && ((e) => onCameraIdle(e.nativeEvent))}
+    />
+  );
+}
+
+function native(ref: { current: NativeMethods | null }): NativeMethods {
+  if (!ref.current) throw new Error('react-native-google-maps: the map is not mounted');
+  return ref.current;
+}
+
+function toInsets(padding: number | GoogleMapProps['padding'] | undefined) {
+  if (typeof padding === 'number')
+    return { top: padding, right: padding, bottom: padding, left: padding };
+  return padding ?? { top: 0, right: 0, bottom: 0, left: 0 };
+}
+
+function warn(error: unknown) {
+  if (__DEV__) console.warn('react-native-google-maps:', error);
+}

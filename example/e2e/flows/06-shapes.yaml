@@ -1,0 +1,31 @@
+appId: ${APP_ID}
+name: Polygons and circles render and let taps through to the map
+---
+- runFlow: ../subflows/open-map.yaml
+# Focus a marker first: the SDK rebuilds its accessibility tree when overlays change, and can
+# briefly expose only some markers.
+- tapOn: "Store 7"
+- extendedWaitUntil:
+    visible:
+      text: ".*focused:s\\d+ event:marker:s\\d+.*"
+    timeout: 5000
+- tapOn:
+    id: areas
+- extendedWaitUntil:
+    visible:
+      text: ".*shapes:2.*"
+    timeout: 5000
+# Inside the service area's outline (not its hole), north of every store. Shapes aren't tappable,
+# so this is a map press, which clears the focus.
+- tapOn:
+    point: "20%,23%"
+- extendedWaitUntil:
+    visible:
+      text: ".*focused:- event:press.*"
+    timeout: 5000
+- tapOn:
+    id: areas
+- extendedWaitUntil:
+    visible:
+      text: ".*shapes:0.*"
+    timeout: 5000

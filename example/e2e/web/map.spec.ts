@@ -1,0 +1,156 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const status = (page: Page) => page.getByTestId('status');
+const marker = (page: Page, name: string) => page.locator(`gmp-advanced-marker[title="${name}"]`);
+
+async function openMap(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.goto('/');
+  await page.getByTestId('open-map').click();
+  await expect(status(page)).toContainText('status:ready markers:300', { timeout: 30_000 });
+  return errors;
+}
+
+test('renders the map with 300 markers and no errors', async ({ page }) => {
+  const errors = await openMap(page);
+  await expect(page.locator('gmp-advanced-marker')).toHaveCount(300);
+  await expect(marker(page, 'Store 0')).toBeAttached();
+  await expect(status(page)).toContainText('event:idle:12.0:api');
+  expect(errors).toEqual([]);
+});
+
+test('marker press focuses, second press opens the store, back keeps the map', async ({ page }) => {
+  await openMap(page);
+  // Markers overlap; clicking at the marker's position hits whichever is on top, like a user would.
+  await marker(page, 'Store 7').click({ force: true });
+  await expect(status(page)).toContainText(/focused:s\d+ event:marker:s\d+/);
+  const focused = (await status(page).textContent())!.match(/focused:(s\d+)/)![1];
+
+  // Wait for the focused icon (40px), and past the JS API's double-click window: a second click
+  // within it is swallowed as a double-click (zoom), not reported as a marker click.
+  await expect(marker(page, `Store ${focused.slice(1)}`).locator('img')).toHaveAttribute(
+    'width',
+    '40'
+  );
+  await page.waitForTimeout(400);
+  await marker(page, `Store ${focused.slice(1)}`).click({ force: true });
+  await expect(page.getByTestId('store-title')).toHaveText(`Store ${focused}`);
+
+  await page.getByTestId('back').click();
+  await expect(status(page)).toContainText('status:ready markers:300');
+  await expect(page.locator('gmp-advanced-marker')).toHaveCount(300);
+});
+
+test('camera commands move the map and report idle', async ({ page }) => {
+  await openMap(page);
+  await page.getByTestId('zoom-in').click();
+  await expect(status(page)).toContainText('event:idle:13.0:api');
+  await page.getByTestId('fit').click();
+  await expect(status(page)).toContainText(/event:idle:1[0-2]\.\d:api/);
+});
+
+test('user gestures are reported as gestures', async ({ page }) => {
+  await openMap(page);
+  const map = page.getByTestId('map');
+  const box = (await map.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 80, box.y + 140, { steps: 8 });
+  await page.mouse.up();
+  await expect(status(page)).toContainText(/event:idle:12\.0:gesture/);
+});
+
+test('marker and polyline updates apply without losing markers', async ({ page }) => {
+  await openMap(page);
+  for (let i = 0; i < 5; i++) await page.getByTestId('shuffle').click();
+  await page.getByTestId('route').click();
+  await expect(page.getByText('Hide route')).toBeVisible();
+  await page.getByTestId('route').click();
+  await expect(status(page)).toContainText('markers:300');
+  await expect(page.locator('gmp-advanced-marker')).toHaveCount(300);
+});
+
+test('store open/back loop keeps exactly one set of markers', async ({ page }) => {
+  await openMap(page);
+  for (let i = 0; i < 15; i++) {
+    await page.getByTestId('open-focused').click();
+    await expect(page.getByTestId('store-title')).toBeVisible();
+    await page.getByTestId('back').click();
+    await expect(status(page)).toContainText('status:ready markers:300');
+  }
+  // The map screen stays mounted under the store screen, so nothing may be duplicated.
+  await expect(page.locator('gmp-advanced-marker')).toHaveCount(300);
+});
+
+test('polygons and circles render and let taps through to the map', async ({ page }) => {
+  const errors = await openMap(page);
+  await page.getByTestId('areas').click();
+  await expect(status(page)).toContainText('shapes:2');
+
+  await marker(page, 'Store 7').click({ force: true });
+  await expect(status(page)).toContainText(/focused:s\d+/);
+  // Shapes aren't clickable, so a click on the polygon is a map press, which clears the focus.
+  const { x, y } = await pixelOf(page, AREA_POINT);
+  await page.waitForTimeout(400);
+  await page.mouse.click(x, y);
+  await expect(status(page)).toContainText('focused:- event:press');
+
+  await page.getByTestId('areas').click();
+  await expect(status(page)).toContainText('shapes:0');
+  expect(errors).toEqual([]);
+});
+
+test('map type switches without errors', async ({ page }) => {
+  const errors = await openMap(page);
+  for (const type of ['satellite', 'hybrid', 'terrain', 'normal']) {
+    await page.getByTestId('map-type').click();
+    await expect(status(page)).toContainText(`type:${type}`);
+  }
+  await expect(page.locator('gmp-advanced-marker')).toHaveCount(300);
+  expect(errors).toEqual([]);
+});
+
+// Inside the example's service area (AREA in src/stores.ts), not in its hole.
+const AREA_POINT = { latitude: 38.79, longitude: -9.18 };
+const CENTER = { latitude: 38.7223, longitude: -9.1393 };
+
+/**
+ * Page pixel of a coordinate at the example's initial camera (zoom 12, centred on CENTER; web
+ * doesn't apply `padding` to the camera).
+ */
+async function pixelOf(page: Page, c: { latitude: number; longitude: number }) {
+  const box = (await page.getByTestId('map').boundingBox())!;
+  const world = 256 * 2 ** 12;
+  const mercatorY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  return {
+    x: box.x + box.width / 2 + ((c.longitude - CENTER.longitude) / 360) * world,
+    y:
+      box.y +
+      box.height / 2 -
+      ((mercatorY(c.latitude) - mercatorY(CENTER.latitude)) / (2 * Math.PI)) * world,
+  };
+}
+
+test('zoom controls sit top right', async ({ page }) => {
+  await openMap(page);
+  const map = (await page.getByTestId('map').boundingBox())!;
+  const zoomIn = (await page.locator('button[aria-label="Zoom in"]').boundingBox())!;
+  expect(zoomIn.x).toBeGreaterThan(map.x + map.width / 2);
+  expect(zoomIn.y).toBeLessThan(map.y + map.height / 2);
+});
+
+test('the focused marker hides what it overlaps', async ({ page }) => {
+  await openMap(page);
+  const collision = (name: string) =>
+    marker(page, name).evaluate(
+      (m) => (m as HTMLElement & { collisionBehavior?: string }).collisionBehavior
+    );
+  expect(await collision('Store 7')).toBe('REQUIRED');
+
+  await marker(page, 'Store 7').click({ force: true });
+  await expect(status(page)).toContainText(/focused:s\d+/);
+  const focused = (await status(page).textContent())!.match(/focused:s(\d+)/)![1];
+  await expect.poll(() => collision(`Store ${focused}`)).toBe('REQUIRED_AND_HIDES_OPTIONAL');
+});

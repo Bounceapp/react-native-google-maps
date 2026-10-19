@@ -1,0 +1,26 @@
+appId: ${APP_ID}
+name: Marker press focuses, second press opens the store, back keeps the map
+---
+- runFlow: ../subflows/open-map.yaml
+- tapOn: "Store 7"
+- extendedWaitUntil:
+    visible:
+      text: ".*focused:s\\d+ event:marker:s\\d+.*"
+    timeout: 5000
+- copyTextFrom:
+    id: status
+- evalScript: ${output.focused = maestro.copiedText.match(/focused:(s\d+)/)[1]}
+# The focused marker is drawn on top, so tapping the same spot hits it again.
+- tapOn: "Store 7"
+- extendedWaitUntil:
+    visible:
+      id: store-title
+    timeout: 5000
+- assertVisible: "Store ${output.focused}"
+- tapOn:
+    id: back
+- extendedWaitUntil:
+    visible:
+      text: ".*status:ready markers:300.*"
+    timeout: 10000
+- assertVisible: "Store 0"

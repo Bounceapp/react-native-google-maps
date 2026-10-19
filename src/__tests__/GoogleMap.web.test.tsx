@@ -1,0 +1,172 @@
+import { act, createRef } from 'react';
+import { create } from 'react-test-renderer';
+
+import { GoogleMap } from '../GoogleMap.web';
+import type { GoogleMapProps, GoogleMapRef } from '../types';
+
+// The loader hands back whatever `google.maps.Map` is at call time, so each test installs a fake.
+jest.mock('@googlemaps/js-api-loader', () => ({
+  setOptions: jest.fn(),
+  importLibrary: jest.fn(async () => ({ Map: (globalThis as any).google.maps.Map })),
+}));
+
+type Listener = () => void;
+const latLng = (lat: number, lng: number) => ({ lat: () => lat, lng: () => lng });
+
+/** Enough of google.maps.Map to drive the camera and its events. */
+class FakeMap {
+  static instances: FakeMap[] = [];
+  camera: { center: { lat: number; lng: number }; zoom: number; heading: number; tilt: number };
+  private listeners = new Map<string, Set<Listener>>();
+  options: any;
+
+  constructor(_element: unknown, options: any) {
+    this.options = options;
+    this.camera = {
+      center: options.center,
+      zoom: options.zoom,
+      heading: options.heading,
+      tilt: options.tilt,
+    };
+    FakeMap.instances.push(this);
+  }
+
+  addListener(name: string, fn: Listener) {
+    if (!this.listeners.has(name)) this.listeners.set(name, new Set());
+    this.listeners.get(name)!.add(fn);
+    return { remove: () => this.listeners.get(name)?.delete(fn) };
+  }
+
+  fire(name: string) {
+    [...(this.listeners.get(name) ?? [])].forEach((fn) => fn());
+  }
+
+  /** Like the real API: only a change makes the map move, and `idle` follows asynchronously. */
+  moveCamera(options: any) {
+    const next = {
+      center: options.center,
+      zoom: options.zoom,
+      heading: options.heading,
+      tilt: options.tilt,
+    };
+    if (JSON.stringify(next) === JSON.stringify(this.camera)) return;
+    this.camera = next;
+    this.fire('bounds_changed');
+    setTimeout(() => this.fire('idle'), 0);
+  }
+
+  /** A user pan. */
+  drag() {
+    this.camera.center = { lat: this.camera.center.lat + 1, lng: this.camera.center.lng };
+    this.fire('bounds_changed');
+    this.fire('idle');
+  }
+
+  getCenter() {
+    return latLng(this.camera.center.lat, this.camera.center.lng);
+  }
+  getZoom() {
+    return this.camera.zoom;
+  }
+  getHeading() {
+    return this.camera.heading;
+  }
+  getTilt() {
+    return this.camera.tilt;
+  }
+  getBounds() {
+    return { getNorthEast: () => latLng(1, 1), getSouthWest: () => latLng(0, 0) };
+  }
+  setOptions() {}
+}
+
+beforeEach(() => {
+  FakeMap.instances = [];
+  (globalThis as any).google = {
+    maps: {
+      Map: FakeMap,
+      ControlPosition: { TOP_LEFT: 1, TOP_RIGHT: 3, LEFT_BOTTOM: 6, RIGHT_BOTTOM: 9 },
+      event: {
+        addListenerOnce: (map: FakeMap, name: string, fn: Listener) => {
+          const listener = map.addListener(name, () => {
+            listener.remove();
+            fn();
+          });
+        },
+      },
+    },
+  };
+});
+
+const CAMERA = { center: { latitude: 38.72, longitude: -9.14 }, zoom: 12 };
+
+/** Lets pending promises and the fake's idle timers run. */
+const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+
+async function mount(extra: Partial<GoogleMapProps> = {}) {
+  const ref = createRef<GoogleMapRef>();
+  const onCameraIdle = jest.fn();
+  const onMapReady = jest.fn();
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(
+      <GoogleMap
+        ref={ref}
+        initialCamera={CAMERA}
+        onMapReady={onMapReady}
+        onCameraIdle={onCameraIdle}
+        {...extra}
+      />,
+      { createNodeMock: () => ({}) }
+    );
+  });
+  await settle();
+  const map = FakeMap.instances[0];
+  // The map's first idle: projection exists, the component reports ready.
+  await act(async () => map.fire('idle'));
+  onCameraIdle.mockClear();
+  return { ref, map, onCameraIdle, onMapReady, unmount: () => act(() => renderer.unmount()) };
+}
+
+describe('GoogleMap (web)', () => {
+  it('reports ready after the first idle', async () => {
+    const { onMapReady } = await mount();
+    expect(onMapReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('places the zoom controls', async () => {
+    const { map } = await mount({ zoomControlsEnabled: true, zoomControlsPosition: 'topRight' });
+    expect(map.options).toMatchObject({ zoomControl: true, zoomControlOptions: { position: 3 } });
+  });
+
+  it('rejects ref commands once unmounted', async () => {
+    const { ref, unmount } = await mount();
+    const handle = ref.current!;
+    await unmount();
+    await expect(handle.getCamera()).rejects.toThrow('unmounted');
+  });
+
+  it('tells programmatic moves and gestures apart', async () => {
+    const { ref, map, onCameraIdle } = await mount();
+
+    await act(async () => ref.current!.animateCamera({ zoom: 14 }, { duration: 0 }));
+    await settle();
+    expect(onCameraIdle).toHaveBeenLastCalledWith(
+      expect.objectContaining({ gesture: false, camera: expect.objectContaining({ zoom: 14 }) })
+    );
+
+    await act(async () => map.drag());
+    expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+  });
+
+  it('a move to the current camera does not make the next gesture look programmatic', async () => {
+    const { ref, map, onCameraIdle } = await mount();
+
+    await act(async () => ref.current!.animateCamera({ zoom: CAMERA.zoom }, { duration: 0 }));
+    await settle();
+    expect(onCameraIdle).not.toHaveBeenCalled();
+
+    await act(async () => map.drag());
+    expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+  });
+});

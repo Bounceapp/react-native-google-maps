@@ -1,0 +1,106 @@
+{
+  "name": "@bounceapp/react-native-google-maps",
+  "version": "0.1.0",
+  "description": "Lightweight Google Maps for React Native (iOS, Android, web)",
+  "main": "build/index.js",
+  "types": "build/index.d.ts",
+  "scripts": {
+    "build": "node internal/module_scripts/build.js",
+    "clean": "node internal/module_scripts/clean.js",
+    "lint": "eslint src/",
+    "test": "jest",
+    "prepare": "node internal/module_scripts/prepare.js",
+    "open:ios": "node internal/module_scripts/open-ios.js",
+    "open:android": "node internal/module_scripts/open-android.js",
+    "typecheck": "tsc --noEmit",
+    "test:android": "cd example/android && ./gradlew :bounceapp-react-native-google-maps:testDebugUnitTest",
+    "test:ios": "cd ios && swift test",
+    "e2e:web": "cd example && npx playwright test",
+    "e2e:native": "cd example/e2e && maestro test -e APP_ID=${APP_ID:-com.usebounce.googlemaps.example} flows/",
+    "e2e:memory:android": "example/e2e/memory/measure-android.sh",
+    "e2e:bench:android": "python3 bench/e2e/run-android.py",
+    "e2e:bench:ios": "python3 bench/e2e/run-ios.py"
+  },
+  "keywords": [
+    "react-native",
+    "expo",
+    "expo-module",
+    "google-maps",
+    "maps"
+  ],
+  "repository": "https://github.com/Bounceapp/react-native-google-maps",
+  "bugs": {
+    "url": "https://github.com/Bounceapp/react-native-google-maps/issues"
+  },
+  "author": "Bounce Engineering <code@usebounce.com>",
+  "license": "MIT",
+  "homepage": "https://github.com/Bounceapp/react-native-google-maps#readme",
+  "dependencies": {
+    "@googlemaps/js-api-loader": "^2.1.3"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.26.0",
+    "@testing-library/react-native": "^14.1.0",
+    "@types/google.maps": "^3.58.1",
+    "@types/jest": "^30.0.0",
+    "@types/react": "~19.2.2",
+    "babel-preset-expo": "~57.0.16",
+    "eslint": "~9.39.4",
+    "eslint-config-universe": "^15.0.3",
+    "expo": "~57.0.30",
+    "expo-modules-core": "^57.0.23",
+    "jest": "^30.0.0",
+    "jest-expo": "~57.0.6",
+    "prettier": "^3.0.0",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-web": "^0.21.2",
+    "react-test-renderer": "^19.2.3",
+    "typescript": "~6.0.3"
+  },
+  "jest": {
+    "projects": [
+      {
+        "displayName": "native",
+        "preset": "jest-expo/ios",
+        "roots": [
+          "<rootDir>/src"
+        ],
+        "testPathIgnorePatterns": [
+          "\\.web\\.test\\.tsx?$"
+        ]
+      },
+      {
+        "displayName": "web",
+        "preset": "jest-expo/web",
+        "roots": [
+          "<rootDir>/src"
+        ],
+        "testMatch": [
+          "**/*.web.test.ts?(x)"
+        ]
+      }
+    ]
+  },
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  },
+  "files": [
+    "build",
+    "src",
+    "android",
+    "ios",
+    "expo-module.config.json",
+    "!**/__tests__",
+    "!android/build",
+    "!android/src/test",
+    "!ios/Tests",
+    "!ios/Package.swift",
+    "!ios/.build",
+    "!ios/.swiftpm",
+    "!ios/GoogleMaps"
+  ]
+}

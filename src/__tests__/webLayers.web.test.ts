@@ -1,0 +1,311 @@
+import {
+  WebMarkerLayer,
+  WebShapeLayer,
+  circleOptions,
+  cssColor,
+  polygonOptions,
+  polylineOptions,
+} from '../internal/webLayers';
+import type { WireMarker } from '../internal/wire';
+
+// Minimal fakes of the Maps JS API objects the layers touch.
+class FakeAdvancedMarker extends EventTarget {
+  map: unknown;
+  position: unknown;
+  zIndex = 0;
+  title = '';
+  gmpClickable = true;
+  collisionBehavior: string | undefined;
+  content: HTMLElement | null = null;
+  constructor(options: { map: unknown }) {
+    super();
+    this.map = options.map;
+    created.push(this);
+  }
+}
+class FakeShape {
+  options: Record<string, unknown>;
+  constructor(options: Record<string, unknown>) {
+    this.options = options;
+  }
+  setOptions(options: Record<string, unknown>) {
+    this.options = { ...this.options, ...options };
+  }
+  setMap(map: unknown) {
+    this.options.map = map;
+  }
+}
+
+let created: FakeAdvancedMarker[] = [];
+const map = {} as google.maps.Map;
+
+beforeEach(() => {
+  created = [];
+  (globalThis as any).google = {
+    maps: {
+      Size: class {
+        constructor(
+          public width: number,
+          public height: number
+        ) {}
+      },
+      Point: class {
+        constructor(
+          public x: number,
+          public y: number
+        ) {}
+      },
+      marker: { AdvancedMarkerElement: FakeAdvancedMarker },
+      event: { clearInstanceListeners: jest.fn() },
+    },
+  };
+});
+
+function wire(overrides: Partial<WireMarker> = {}): WireMarker {
+  return {
+    id: 'a',
+    latitude: 1,
+    longitude: 2,
+    icon: { uri: 'https://x/pin.png', width: 20, height: 30, scale: 1 },
+    anchorX: 0.5,
+    anchorY: 0.5,
+    zIndex: 0,
+    opacity: 1,
+    rotation: 0,
+    flat: false,
+    tappable: true,
+    accessibilityLabel: 'Store A',
+    collisionBehavior: null,
+    ...overrides,
+  };
+}
+
+describe('WebMarkerLayer (advanced markers)', () => {
+  it('creates a marker with an image shifted onto the anchor', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire()], []);
+    const marker = created[0];
+    expect(marker.position).toEqual({ lat: 1, lng: 2 });
+    expect(marker.title).toBe('Store A');
+    const img = marker.content as HTMLImageElement;
+    expect(img.src).toBe('https://x/pin.png');
+    expect(img.width).toBe(20);
+    // Content is anchored at its bottom centre by the API; (0.5, 0.5) moves it down by half its height.
+    expect(img.style.transform).toBe('translate(0px, 15px) rotate(0deg)');
+  });
+
+  it('reports presses by id and respects tappable', () => {
+    const onPress = jest.fn();
+    const layer = new WebMarkerLayer(map, onPress);
+    layer.apply([wire()], []);
+    created[0].dispatchEvent(new Event('gmp-click'));
+    expect(onPress).toHaveBeenCalledWith('a');
+
+    layer.apply([wire({ tappable: false })], []);
+    created[0].dispatchEvent(new Event('gmp-click'));
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(created[0].gmpClickable).toBe(false);
+  });
+
+  it('updates in place and keeps the image element when the icon is unchanged', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire()], []);
+    const img = created[0].content;
+    layer.apply([wire({ latitude: 5, zIndex: 3 })], []);
+    expect(created).toHaveLength(1);
+    expect(created[0].content).toBe(img);
+    expect(created[0].position).toEqual({ lat: 5, lng: 2 });
+    expect(created[0].zIndex).toBe(3);
+  });
+
+  it('swaps the image when the icon changes', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire()], []);
+    const img = created[0].content;
+    layer.apply(
+      [wire({ icon: { uri: 'https://x/focused.png', width: 40, height: 40, scale: 1 } })],
+      []
+    );
+    expect(created[0].content).not.toBe(img);
+    expect((created[0].content as HTMLImageElement).src).toBe('https://x/focused.png');
+  });
+
+  it('maps collisionBehavior, required by default', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire()], []);
+    expect(created[0].collisionBehavior).toBe('REQUIRED');
+    layer.apply([wire({ collisionBehavior: 'requiredAndHidesOptional' })], []);
+    expect(created[0].collisionBehavior).toBe('REQUIRED_AND_HIDES_OPTIONAL');
+  });
+
+  it('removes markers from the map', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire()], []);
+    layer.apply([], ['a']);
+    expect(created[0].map).toBeNull();
+  });
+
+  it('clear removes everything', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire({ id: 'a' }), wire({ id: 'b' })], []);
+    layer.clear();
+    expect(created.every((m) => m.map === null)).toBe(true);
+  });
+});
+
+describe('polylines', () => {
+  const coordinates = [
+    { latitude: 1, longitude: 2 },
+    { latitude: 3, longitude: 4 },
+  ];
+
+  it('draws a solid line', () => {
+    expect(polylineOptions({ id: 'p', coordinates, color: '#f00', width: 3 })).toMatchObject({
+      path: [
+        { lat: 1, lng: 2 },
+        { lat: 3, lng: 4 },
+      ],
+      strokeColor: '#f00',
+      strokeOpacity: 1,
+      strokeWeight: 3,
+      clickable: false,
+      icons: [],
+    });
+  });
+
+  it('draws dashes as repeated symbols on an invisible line', () => {
+    const options = polylineOptions({
+      id: 'p',
+      coordinates,
+      color: '#f00',
+      width: 4,
+      dashPattern: [8, 6],
+    });
+    expect(options.strokeOpacity).toBe(0);
+    expect(options.icons).toEqual([
+      {
+        icon: {
+          path: 'M 0,0 0,2',
+          strokeColor: '#f00',
+          strokeOpacity: 1,
+          strokeWeight: 4,
+          scale: 4,
+        },
+        offset: '0',
+        repeat: '14px',
+      },
+    ]);
+  });
+
+  it('applies diffs', () => {
+    const layer = new WebShapeLayer(map, (o) => new FakeShape(o as any), polylineOptions);
+    layer.apply([{ id: 'p', coordinates }], []);
+    const line = (layer as any).shapes.get('p') as FakeShape;
+    expect(line.options).toMatchObject({ map, strokeWeight: 4 });
+    layer.apply([{ id: 'p', coordinates, width: 9 }], []);
+    expect((layer as any).shapes.get('p')).toBe(line);
+    expect(line.options.strokeWeight).toBe(9);
+    layer.apply([], ['p']);
+    expect(line.options.map).toBeNull();
+  });
+
+  it('clear removes everything', () => {
+    const layer = new WebShapeLayer(map, (o) => new FakeShape(o as any), polylineOptions);
+    layer.apply(
+      [
+        { id: 'a', coordinates },
+        { id: 'b', coordinates },
+      ],
+      []
+    );
+    const shapes = [...(layer as any).shapes.values()] as FakeShape[];
+    layer.clear();
+    expect(shapes.every((s) => s.options.map === null)).toBe(true);
+  });
+});
+
+describe('polygons and circles', () => {
+  // Counter-clockwise outline (in lng/lat), and a hole inside it.
+  const outer = [0, 0, 0, 4, 4, 4, 4, 0];
+  const hole = [1, 1, 1, 2, 2, 2, 2, 1];
+  const polygon = {
+    id: 'area',
+    coordinates: outer,
+    holes: [hole],
+    fillColor: 0x800000ff,
+    strokeColor: 0xffff0000,
+    strokeWidth: 2,
+    geodesic: false,
+    zIndex: 1,
+  };
+
+  it('splits ARGB into a CSS colour and an opacity', () => {
+    expect(cssColor(0xffff0000)).toEqual({ color: '#ff0000', opacity: 1 });
+    expect(cssColor(0x800000ff)).toEqual({ color: '#0000ff', opacity: 128 / 255 });
+    expect(cssColor(0)).toEqual({ color: '#000000', opacity: 0 });
+    // Android-style signed ints are the same colour.
+    expect(cssColor(0xff00ff00 | 0)).toEqual({ color: '#00ff00', opacity: 1 });
+  });
+
+  it('maps a polygon, not clickable', () => {
+    expect(polygonOptions(polygon)).toMatchObject({
+      paths: [
+        [
+          { lat: 0, lng: 0 },
+          { lat: 0, lng: 4 },
+          { lat: 4, lng: 4 },
+          { lat: 4, lng: 0 },
+        ],
+        expect.any(Array),
+      ],
+      fillColor: '#0000ff',
+      fillOpacity: 128 / 255,
+      strokeColor: '#ff0000',
+      strokeOpacity: 1,
+      strokeWeight: 2,
+      zIndex: 1,
+      clickable: false,
+    });
+  });
+
+  it('turns holes against the outline so the JS API cuts them out', () => {
+    // The hole above winds the same way as the outline, so it's reversed.
+    const sameWay = polygonOptions(polygon).paths as google.maps.LatLngLiteral[][];
+    expect(sameWay[1]).toEqual([
+      { lat: 2, lng: 1 },
+      { lat: 2, lng: 2 },
+      { lat: 1, lng: 2 },
+      { lat: 1, lng: 1 },
+    ]);
+    // A hole that already winds the other way is left alone.
+    const reversed = [2, 1, 2, 2, 1, 2, 1, 1];
+    const otherWay = polygonOptions({ ...polygon, holes: [reversed] })
+      .paths as google.maps.LatLngLiteral[][];
+    expect(otherWay[1][0]).toEqual({ lat: 2, lng: 1 });
+  });
+
+  it('maps a circle, not clickable', () => {
+    expect(
+      circleOptions({
+        id: 'c',
+        latitude: 1,
+        longitude: 2,
+        radius: 500,
+        fillColor: 0,
+        strokeColor: 0xff000000,
+        strokeWidth: 1,
+        zIndex: 0,
+      })
+    ).toEqual({
+      center: { lat: 1, lng: 2 },
+      radius: 500,
+      fillColor: '#000000',
+      fillOpacity: 0,
+      strokeColor: '#000000',
+      strokeOpacity: 1,
+      strokeWeight: 1,
+      zIndex: 0,
+      clickable: false,
+    });
+  });
+});

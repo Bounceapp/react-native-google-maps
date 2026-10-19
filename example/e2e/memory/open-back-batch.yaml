@@ -1,0 +1,18 @@
+appId: ${APP_ID}
+name: One batch of store open/back cycles (driven by measure-android.sh)
+---
+- repeat:
+    times: ${CYCLES}
+    commands:
+      - tapOn:
+          id: open-focused
+      - extendedWaitUntil:
+          visible:
+            id: store-title
+          timeout: 5000
+      - tapOn:
+          id: back
+      - extendedWaitUntil:
+          visible:
+            text: ".*status:ready markers:300.*"
+          timeout: 5000

@@ -1,0 +1,10 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "paths": {
+      "@bounceapp/react-native-google-maps": ["../src/index"],
+      "@bounceapp/react-native-google-maps/*": ["../src/*"]
+    }
+  }
+}

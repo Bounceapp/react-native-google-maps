@@ -1,0 +1,245 @@
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  GoogleMap,
+  type CircleData,
+  type GoogleMapRef,
+  type MapType,
+  type MarkerData,
+  type PolygonData,
+  type PolylineData,
+} from '@bounceapp/react-native-google-maps';
+
+import type { RootStackParamList } from './navigation';
+import { AREA, LISBON, makeStores, RADIUS } from './stores';
+
+const PINS = {
+  blue: require('../assets/pins/blue.png'),
+  green: require('../assets/pins/green.png'),
+  orange: require('../assets/pins/orange.png'),
+};
+
+const MAP_TYPES: MapType[] = ['normal', 'satellite', 'hybrid', 'terrain'];
+
+type Props = NativeStackScreenProps<RootStackParamList, 'Map'>;
+
+export function MapScreen({ navigation, route }: Props) {
+  const count = route.params?.count ?? 300;
+  const mapRef = useRef<GoogleMapRef>(null);
+  const [stores, setStores] = useState(() => makeStores(count));
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [showRoute, setShowRoute] = useState(false);
+  const [showAreas, setShowAreas] = useState(false);
+  const [mapType, setMapType] = useState<MapType>('normal');
+  const [status, setStatus] = useState('loading');
+  const [lastEvent, setLastEvent] = useState('none');
+
+  const markers = useMemo<MarkerData[]>(
+    () =>
+      stores.map((store, i) => {
+        const focused = store.id === focusedId;
+        return {
+          id: store.id,
+          coordinate: store.coordinate,
+          icon: focused ? PINS.orange : i % 2 ? PINS.green : PINS.blue,
+          iconSize: focused ? { width: 40, height: 40 } : undefined,
+          anchor: { x: 0.5, y: 0.5 },
+          zIndex: focused ? 10 : 0,
+          accessibilityLabel: store.name,
+          // Web only: the focused pin hides the map labels and markers underneath it.
+          collisionBehavior: focused ? 'requiredAndHidesOptional' : undefined,
+        };
+      }),
+    [stores, focusedId]
+  );
+
+  const polylines = useMemo<PolylineData[]>(
+    () =>
+      showRoute
+        ? [
+            {
+              id: 'route',
+              coordinates: stores.slice(0, 8).map((s) => s.coordinate),
+              color: '#2563eb',
+              width: 4,
+              dashPattern: [8, 6],
+            },
+          ]
+        : [],
+    [showRoute, stores]
+  );
+
+  // A service area with a hole, and a radius north of the stores, where taps hit nothing but shapes.
+  const polygons = useMemo<PolygonData[]>(
+    () =>
+      showAreas
+        ? [
+            {
+              id: 'area',
+              coordinates: AREA.outline,
+              holes: [AREA.hole],
+              fillColor: 'rgba(37, 99, 235, 0.25)',
+              strokeColor: '#2563eb',
+              strokeWidth: 2,
+            },
+          ]
+        : [],
+    [showAreas]
+  );
+  const circles = useMemo<CircleData[]>(
+    () =>
+      showAreas
+        ? [
+            {
+              id: 'radius',
+              center: RADIUS.center,
+              radius: RADIUS.metres,
+              fillColor: 'rgba(234, 88, 12, 0.25)',
+              strokeColor: '#ea580c',
+              strokeWidth: 2,
+            },
+          ]
+        : [],
+    [showAreas]
+  );
+
+  return (
+    <View style={styles.screen}>
+      <GoogleMap
+        ref={mapRef}
+        testID="map"
+        style={styles.map}
+        initialCamera={{ center: LISBON, zoom: 12 }}
+        // Web only; native apps read their keys from the manifest / Info.plist.
+        apiKey={process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY}
+        mapId={Platform.OS === 'web' ? process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_MAP_ID : undefined}
+        markers={markers}
+        polylines={polylines}
+        polygons={polygons}
+        circles={circles}
+        mapType={mapType}
+        zoomControlsEnabled={Platform.OS === 'web'}
+        zoomControlsPosition="topRight"
+        padding={{ top: 0, right: 0, bottom: 140, left: 0 }}
+        onMapReady={() => setStatus('ready')}
+        onPress={() => {
+          setLastEvent('press');
+          setFocusedId(null);
+        }}
+        onMarkerPress={({ id }) => {
+          setLastEvent(`marker:${id}`);
+          // Same flow as the Bounce search map: first tap focuses, second tap opens the store.
+          if (id === focusedId) navigation.push('Store', { id });
+          else setFocusedId(id);
+        }}
+        onCameraIdle={({ camera, gesture }) =>
+          setLastEvent(`idle:${camera.zoom.toFixed(1)}:${gesture ? 'gesture' : 'api'}`)
+        }
+      />
+
+      <View style={styles.panel}>
+        <Text testID="status" style={styles.status}>
+          {`status:${status} markers:${markers.length} focused:${focusedId ?? '-'} event:${lastEvent} type:${mapType} shapes:${polygons.length + circles.length}`}
+        </Text>
+        <View style={styles.row}>
+          <Button
+            title="Fit all"
+            testID="fit"
+            onPress={() =>
+              mapRef.current?.fitBounds(
+                stores.map((s) => s.coordinate),
+                { padding: 24 }
+              )
+            }
+          />
+          <Button
+            title="Zoom in"
+            testID="zoom-in"
+            onPress={async () => {
+              const camera = await mapRef.current!.getCamera();
+              await mapRef.current!.animateCamera({ zoom: camera.zoom + 1 }, { duration: 300 });
+            }}
+          />
+          <Button
+            title="Shuffle 10%"
+            testID="shuffle"
+            onPress={() => setStores((prev) => prev.map((s, i) => (i % 10 ? s : shift(s))))}
+          />
+          <Button
+            title={showRoute ? 'Hide route' : 'Route'}
+            testID="route"
+            onPress={() => setShowRoute((v) => !v)}
+          />
+          <Button
+            title={showAreas ? 'Hide areas' : 'Areas'}
+            testID="areas"
+            onPress={() => setShowAreas((v) => !v)}
+          />
+          <Button
+            title={`Type: ${mapType}`}
+            testID="map-type"
+            onPress={() =>
+              setMapType((t) => MAP_TYPES[(MAP_TYPES.indexOf(t) + 1) % MAP_TYPES.length])
+            }
+          />
+          <Button
+            title="Open focused"
+            testID="open-focused"
+            onPress={() => navigation.push('Store', { id: focusedId ?? stores[0].id })}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function shift<T extends { coordinate: { latitude: number; longitude: number } }>(store: T): T {
+  return {
+    ...store,
+    coordinate: {
+      latitude: store.coordinate.latitude + 0.002,
+      longitude: store.coordinate.longitude - 0.002,
+    },
+  };
+}
+
+export function Button({
+  title,
+  testID,
+  onPress,
+}: {
+  title: string;
+  testID: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={styles.button}>
+      <Text style={styles.buttonText}>{title}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  map: { flex: 1 },
+  panel: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 24,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    gap: 8,
+  },
+  status: { fontSize: 12, fontFamily: 'monospace' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  button: {
+    backgroundColor: '#111827',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  buttonText: { color: 'white', fontWeight: '600' },
+});

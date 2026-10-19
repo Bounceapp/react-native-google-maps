@@ -1,0 +1,44 @@
+require 'json'
+
+package = JSON.parse(File.read(File.join(__dir__, '..', 'package.json')))
+
+# Google publishes the Maps SDK for iOS only through Swift Package Manager since 11.0 (CocoaPods
+# stopped at 10.15). The package is a single prebuilt xcframework plus a resources bundle, so the
+# podspec vendors those two files itself; scripts/fetch-googlemaps.sh downloads them into
+# ios/GoogleMaps/ at `pod install`. Bump the version and checksum together, from
+# https://github.com/googlemaps/ios-maps-sdk/blob/main/Package.swift.
+google_maps_version = '11.2.0'
+google_maps_sha256 = '3678d0581cfbdf4dc84546bc55b11defb21ba517656a0fb1cd845d68d01ea4f3'
+
+Pod::Spec.new do |s|
+  s.name           = 'RNGoogleMaps'
+  s.version        = package['version']
+  s.summary        = package['description']
+  s.description    = package['description']
+  s.license        = package['license']
+  s.author         = package['author']
+  s.homepage       = package['homepage']
+  s.platforms      = { :ios => '16.4' }
+  s.source         = { git: package['repository'] }
+  s.static_framework = true
+  s.swift_version  = '5.9'
+
+  s.dependency 'ExpoModulesCore'
+
+  s.prepare_command = "sh scripts/fetch-googlemaps.sh #{google_maps_version} #{google_maps_sha256}"
+  s.vendored_frameworks = 'GoogleMaps/GoogleMaps.xcframework'
+  s.resource_bundles = { 'GoogleMapsResources' => ['GoogleMaps/GoogleMaps.bundle'] }
+  s.preserve_paths = 'GoogleMaps/**', 'scripts/**'
+  # What the SDK's own Package.swift links.
+  s.libraries  = 'c++', 'z'
+  s.frameworks = 'Accelerate', 'Contacts', 'CoreData', 'CoreGraphics', 'CoreImage', 'CoreLocation',
+                 'CoreTelephony', 'CoreText', 'GLKit', 'ImageIO', 'Metal', 'OpenGLES', 'QuartzCore',
+                 'Security', 'SystemConfiguration', 'UIKit', 'MetricKit'
+
+  s.pod_target_xcconfig = {
+    'DEFINES_MODULE' => 'YES',
+  }
+
+  s.source_files = "*.{h,m,mm,swift}"
+  s.exclude_files = "Package.swift", "Tests/**"
+end

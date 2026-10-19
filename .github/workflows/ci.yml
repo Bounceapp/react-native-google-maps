@@ -1,0 +1,140 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js:
+    name: JS (typecheck, lint, unit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci && npm ci --prefix bench
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -- --ci
+      - run: npm run typecheck --prefix bench
+
+  ios-unit:
+    name: iOS unit (SwiftPM)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+        working-directory: ios
+
+  android-unit:
+    name: Android unit (JUnit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: npm ci && npm ci --prefix example
+      - run: npx expo prebuild --platform android --no-install
+        working-directory: example
+        env: { CI: 1 }
+      - run: ./gradlew :bounceapp-react-native-google-maps:testDebugUnitTest
+        working-directory: example/android
+
+  web-e2e:
+    name: Web E2E (Playwright)
+    runs-on: ubuntu-latest
+    if: ${{ vars.HAS_MAPS_KEYS == 'true' }}
+    env:
+      EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY: ${{ secrets.GOOGLE_MAPS_WEB_API_KEY }}
+      EXPO_PUBLIC_GOOGLE_MAPS_WEB_MAP_ID: DEMO_MAP_ID
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci && npm ci --prefix example
+      - run: npx playwright install --with-deps chromium
+        working-directory: example
+      - run: npx playwright test
+        working-directory: example
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: playwright-traces, path: example/test-results }
+
+  ios-e2e:
+    name: iOS E2E (Maestro)
+    runs-on: macos-15
+    if: ${{ vars.HAS_MAPS_KEYS == 'true' }}
+    timeout-minutes: 60
+    env:
+      GOOGLE_MAPS_IOS_API_KEY: ${{ secrets.GOOGLE_MAPS_IOS_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: npm ci && npm ci --prefix example
+      - run: curl -fsSL "https://get.maestro.mobile.dev" | bash && echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Boot a simulator
+        run: |
+          UDID=$(xcrun simctl create ci-iphone "iPhone 16")
+          xcrun simctl boot "$UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+      # Release build: the JS bundle is embedded, so no Metro server is needed on the runner. The
+      # podspec downloads the Google Maps xcframework during pod install.
+      - run: npx expo prebuild --platform ios
+        working-directory: example
+        env: { CI: 1 }
+      - run: >
+          xcodebuild -workspace RNGoogleMapsExample.xcworkspace -scheme RNGoogleMapsExample -configuration Release
+          -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath build -quiet
+        working-directory: example/ios
+      - run: xcrun simctl install "$UDID" example/ios/build/Build/Products/Release-iphonesimulator/RNGoogleMapsExample.app
+      - run: maestro --device "$UDID" test -e APP_ID=com.usebounce.googlemaps.example flows/
+        working-directory: example/e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: maestro-ios, path: ~/.maestro/tests }
+
+  android-e2e:
+    name: Android E2E + memory (Maestro)
+    runs-on: ubuntu-latest
+    if: ${{ vars.HAS_MAPS_KEYS == 'true' }}
+    timeout-minutes: 60
+    env:
+      GOOGLE_MAPS_ANDROID_API_KEY: ${{ secrets.GOOGLE_MAPS_ANDROID_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: npm ci && npm ci --prefix example
+      - run: curl -fsSL "https://get.maestro.mobile.dev" | bash && echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      # Release build: the JS bundle is embedded, so no Metro server is needed on the runner.
+      - run: npx expo prebuild --platform android && cd android && ./gradlew :app:assembleRelease
+        working-directory: example
+        env: { CI: 1 }
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb install example/android/app/build/outputs/apk/release/app-release.apk
+            npm run e2e:native
+            ADB=adb npm run e2e:memory:android
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: maestro-android, path: ~/.maestro/tests }

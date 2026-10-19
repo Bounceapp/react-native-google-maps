@@ -1,0 +1,15 @@
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+# Debug builds load the JS bundle from Metro after a state clear, which can take a while.
+- extendedWaitUntil:
+    visible:
+      id: open-map
+    timeout: 60000
+- tapOn:
+    id: open-map
+- extendedWaitUntil:
+    visible:
+      text: ".*status:ready markers:300.*"
+    timeout: 30000

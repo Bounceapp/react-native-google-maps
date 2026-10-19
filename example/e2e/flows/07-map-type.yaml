@@ -1,0 +1,27 @@
+appId: ${APP_ID}
+name: Map type switches through every type and keeps the markers
+---
+- runFlow: ../subflows/open-map.yaml
+- tapOn:
+    id: map-type
+- assertVisible:
+    text: ".*type:satellite.*"
+- tapOn:
+    id: map-type
+- assertVisible:
+    text: ".*type:hybrid.*"
+- tapOn:
+    id: map-type
+- assertVisible:
+    text: ".*type:terrain.*"
+- tapOn:
+    id: map-type
+- assertVisible:
+    text: ".*markers:300.*type:normal.*"
+# The SDK rebuilds its accessibility tree after a map type change, so give the markers a moment.
+- extendedWaitUntil:
+    visible: "Store 0"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Store 299"
+    timeout: 10000

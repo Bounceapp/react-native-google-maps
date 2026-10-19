@@ -1,0 +1,25 @@
+appId: ${APP_ID}
+name: Store open/back loop (CVR-13531 repro) keeps the map alive
+---
+- runFlow: ../subflows/open-map.yaml
+- repeat:
+    times: 15
+    commands:
+      - tapOn:
+          id: open-focused
+      - extendedWaitUntil:
+          visible:
+            id: store-title
+          timeout: 5000
+      - tapOn:
+          id: back
+      - extendedWaitUntil:
+          visible:
+            text: ".*status:ready markers:300.*"
+          timeout: 5000
+- assertVisible: "Store 0"
+- tapOn: "Store 7"
+- extendedWaitUntil:
+    visible:
+      text: ".*event:marker:s\\d+.*"
+    timeout: 5000

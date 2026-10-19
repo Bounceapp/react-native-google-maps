@@ -1,0 +1,119 @@
+package com.usebounce.googlemaps
+
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
+import expo.modules.kotlin.types.OptimizedRecord
+
+@OptimizedRecord
+class LatLngRecord : Record {
+  @Field var latitude: Double = 0.0
+  @Field var longitude: Double = 0.0
+}
+
+/** Every field is optional so the same record serves `initialCamera` and partial `animateCamera` calls. */
+@OptimizedRecord
+class CameraRecord : Record {
+  @Field var center: LatLngRecord? = null
+  @Field var zoom: Double? = null
+  @Field var bearing: Double? = null
+  @Field var tilt: Double? = null
+}
+
+@OptimizedRecord
+class InsetsRecord : Record {
+  @Field var top: Double = 0.0
+  @Field var right: Double = 0.0
+  @Field var bottom: Double = 0.0
+  @Field var left: Double = 0.0
+}
+
+@OptimizedRecord
+class IconRecord : Record {
+  @Field var uri: String = ""
+  @Field var width: Double = 0.0
+  @Field var height: Double = 0.0
+  @Field var scale: Double = 1.0
+}
+
+@OptimizedRecord
+class MarkerRecord : Record {
+  @Field var id: String = ""
+  @Field var latitude: Double = 0.0
+  @Field var longitude: Double = 0.0
+  @Field var icon: IconRecord? = null
+  @Field var anchorX: Double = 0.5
+  @Field var anchorY: Double = 1.0
+  @Field var zIndex: Double = 0.0
+  @Field var opacity: Double = 1.0
+  @Field var rotation: Double = 0.0
+  @Field var flat: Boolean = false
+  @Field var tappable: Boolean = true
+  @Field var accessibilityLabel: String? = null
+  // Web only: classic markers have no collision behaviour.
+  @Field var collisionBehavior: String? = null
+}
+
+@OptimizedRecord
+class PolylineRecord : Record {
+  @Field var id: String = ""
+  /** Flat `[lat0, lng0, lat1, lng1, …]`. */
+  @Field var coordinates: DoubleArray = DoubleArray(0)
+  /** ARGB. Doubles because JS numbers above 2^31 don't fit an Int. */
+  @Field var color: Double = 0.0
+  @Field var width: Double = 4.0
+  @Field var dashPattern: DoubleArray = DoubleArray(0)
+  @Field var geodesic: Boolean = false
+  @Field var zIndex: Double = 0.0
+}
+
+@OptimizedRecord
+class PolygonRecord : Record {
+  @Field var id: String = ""
+  /** Flat `[lat0, lng0, lat1, lng1, …]`. */
+  @Field var coordinates: DoubleArray = DoubleArray(0)
+  /** Each flat like [coordinates]. */
+  @Field var holes: List<DoubleArray> = emptyList()
+  /** ARGB, as Doubles like [PolylineRecord.color]. */
+  @Field var fillColor: Double = 0.0
+  @Field var strokeColor: Double = 0.0
+  @Field var strokeWidth: Double = 1.0
+  @Field var geodesic: Boolean = false
+  @Field var zIndex: Double = 0.0
+}
+
+@OptimizedRecord
+class CircleRecord : Record {
+  @Field var id: String = ""
+  @Field var latitude: Double = 0.0
+  @Field var longitude: Double = 0.0
+  /** Metres. */
+  @Field var radius: Double = 0.0
+  @Field var fillColor: Double = 0.0
+  @Field var strokeColor: Double = 0.0
+  @Field var strokeWidth: Double = 1.0
+  @Field var zIndex: Double = 0.0
+}
+
+@OptimizedRecord
+class MarkerDiffRecord : Record {
+  @Field var upserts: List<MarkerRecord> = emptyList()
+  @Field var removes: List<String> = emptyList()
+}
+
+@OptimizedRecord
+class PolylineDiffRecord : Record {
+  @Field var upserts: List<PolylineRecord> = emptyList()
+  @Field var removes: List<String> = emptyList()
+}
+
+@OptimizedRecord
+class PolygonDiffRecord : Record {
+  @Field var upserts: List<PolygonRecord> = emptyList()
+  @Field var removes: List<String> = emptyList()
+}
+
+@OptimizedRecord
+class CircleDiffRecord : Record {
+  @Field var upserts: List<CircleRecord> = emptyList()
+  @Field var removes: List<String> = emptyList()
+}

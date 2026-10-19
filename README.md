@@ -1,0 +1,303 @@
+<h1 align="center">react-native-google-maps</h1>
+
+<p align="center">
+  <b>Google Maps for React Native on Android, iOS and web. Fast with thousands of markers.</b><br>
+  A thin Expo module over the official Maps SDKs. Markers are data, not views. Only what changed crosses the bridge.
+</p>
+
+<p align="center">
+  <img alt="Android | iOS | Web" src="https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20Web-2a78d6">
+  <img alt="Expo SDK 57+" src="https://img.shields.io/badge/Expo%20SDK-57%2B-000020">
+  <img alt="New Architecture only" src="https://img.shields.io/badge/New%20Architecture-only-6250d6">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1baf7a">
+</p>
+
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="#how-it-stays-fast">How it stays fast</a> ·
+  <a href="#api">API</a> ·
+  <a href="#coming-from-react-native-maps">Migrating</a> ·
+  <a href="#platform-differences">Platforms</a> ·
+  <a href="docs/DESIGN.md">Design</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-dark.svg">
+    <img alt="At 2000 markers on Android, react-native-google-maps has 32 ms p99 frames against 400 ms (react-native-maps image markers) and 4400 ms (view markers), a 26 ms icon swap against 185 and 291 ms, and 187 MB of memory against 337 and 525 MB. On iOS it grows by 29 MB over eight open/back cycles against 93 and 135 MB." src="docs/assets/bench-light.svg" width="920">
+  </picture>
+</p>
+
+## What it is
+
+One `<GoogleMap>` component and one TypeScript API, backed by the Maps SDK for Android, the Maps
+SDK for iOS (Google Maps, not Apple Maps) and the Maps JavaScript API on web.
+
+It started as the replacement for react-native-maps in the [Bounce](https://usebounce.com) apps,
+where an Android memory leak and a search map with hundreds of store pins left a slow UI thread
+and a growing heap. It deliberately does less than react-native-maps:
+
+- **Much faster with many markers.** At 2000 markers on Android, react-native-maps stalls the UI
+  thread for 400 ms to 4.4 s per bad frame. react-native-google-maps stays at 32 ms, the same as at 300. [Numbers below](#benchmarks).
+- **Close to the bare SDKs.** No React view per marker, no bitmap snapshots, no per-frame
+  events. The library adds an id-keyed diff, an icon cache, lifecycle wiring and fixes for a few
+  SDK bugs. Everything else is the SDK.
+- **Android, iOS and web from one API.** Same props, same events, same ref commands.
+  The differences that remain are [listed](#platform-differences), not discovered.
+- **Built on modern Expo.** An [Expo module](https://docs.expo.dev/modules/overview/) for the New
+  Architecture (Fabric + JSI) only: typed records instead of reflection, view functions instead of
+  bridge commands, no legacy bridge code paths, no config plugin.
+
+## Quickstart
+
+Requires Expo SDK 57+ with the New Architecture (the default), iOS 16.4+, and a Google Maps API
+key for each platform you ship.
+
+```sh
+npx expo install @bounceapp/react-native-google-maps
+```
+
+Native keys go where Expo's built-in config already puts them, so there is no config plugin:
+
+```jsonc
+// app.json
+{
+  "expo": {
+    "ios": { "config": { "googleMapsApiKey": "…" } },
+    "android": { "config": { "googleMaps": { "apiKey": "…" } } }
+  }
+}
+```
+
+Then rebuild the native app (`npx expo prebuild` or `npx expo run:ios|android`). On web, pass
+`apiKey` (and `mapId`, which markers need) as props.
+
+```tsx
+import { GoogleMap, type GoogleMapRef, type MarkerData } from '@bounceapp/react-native-google-maps';
+
+export function StoreMap({ stores, focusedId, onFocus }: Props) {
+  const mapRef = useRef<GoogleMapRef>(null);
+
+  const markers = useMemo<MarkerData[]>(
+    () =>
+      stores.map((store) => ({
+        id: store.id,
+        coordinate: store.coordinate,
+        icon: store.id === focusedId ? require('./pin-focused.png') : require('./pin.png'),
+        zIndex: store.id === focusedId ? 1 : 0,
+        accessibilityLabel: store.name,
+      })),
+    [stores, focusedId],
+  );
+
+  return (
+    <GoogleMap
+      ref={mapRef}
+      style={{ flex: 1 }}
+      initialCamera={{ center: { latitude: 38.72, longitude: -9.14 }, zoom: 13 }}
+      markers={markers}
+      padding={{ top: 0, right: 0, bottom: 300, left: 0 }}
+      onMarkerPress={({ id }) => onFocus(id)}
+      onCameraIdle={({ camera, bounds, gesture }) => {}}
+      apiKey={WEB_MAPS_KEY} // web only
+      mapId={WEB_MAP_ID} // web only, required for markers
+    />
+  );
+}
+
+await mapRef.current?.animateCamera({ zoom: 15 }, { duration: 300 });
+await mapRef.current?.fitBounds(coordinates, { padding: 24 });
+```
+
+> [!NOTE]
+> On iOS the Maps SDK is downloaded by the podspec at `pod install` (Google now ships it only
+> through Swift Package Manager), so the first install needs network access. Remove any other pod
+> that depends on the `GoogleMaps` pod, such as react-native-maps, or the SDK is linked twice.
+
+## Benchmarks
+
+The [bench app](bench/) mounts the same N markers through react-native-google-maps and through react-native-maps in two
+ways: native `image` markers with `tracksViewChanges={false}` (its fast path) and a child
+`<Image>` per marker (the common pattern). A run is ten icon swaps 300 ms apart, then four
+camera zooms. Release builds, JS bundled, tiles cached by a warm-up pass, three rounds with the
+libraries interleaved, medians reported.
+
+**Android.** Measured on a Pixel emulator (Android 16), react-native-maps 1.29.11, React Native
+0.86.3, 2026-10-17.
+
+| markers | library | icon swap (JS) | UI frame p90 | UI frame p99 | memory (PSS) |
+|---|---|---|---|---|---|
+| 300 | **react-native-google-maps** | **6 ms** | 31 ms | **46 ms** | **175 MB** |
+| 300 | react-native-maps (image) | 23 ms | 26 ms | 97 ms | 191 MB |
+| 300 | react-native-maps (view) | 56 ms | 26 ms | 42 ms | 207 MB |
+| 2000 | **react-native-google-maps** | **26 ms** | **17 ms** | **32 ms** | **187 MB** |
+| 2000 | react-native-maps (image) | 185 ms | 250 ms | 400 ms | 337 MB |
+| 2000 | react-native-maps (view) | 291 ms | 57 ms | 4400 ms | 525 MB |
+
+**iOS.** Measured on an iPhone 17 Pro simulator (iOS 26.5), react-native-maps 1.29.11 on its
+Google provider vs react-native-google-maps on GoogleMaps 11.2.0, 2026-10-18. Each library is its own build, run
+back to back on the same simulator.
+
+| markers | library | icon swap (JS) | JS frames dropped | memory (RSS) | growth over 8 open/back |
+|---|---|---|---|---|---|
+| 2000 | **react-native-google-maps** | 24.0 ms | 4 / 360 | **571 MB** | **+29 MB** |
+| 2000 | react-native-maps (image) | **21.5 ms** | **0 / 376** | 600 MB | +93 MB |
+| 2000 | react-native-maps (view) | 53.9 ms | 11 / 352 | 740 MB | +135 MB |
+
+What the numbers say, and what they don't:
+
+- **At 300 markers nothing is slow.** Frame times are within the emulator's noise. react-native-google-maps does
+  4–9× less JS work per update and uses less memory, but you won't see a frame rate difference.
+- **At 2000 markers react-native-maps freezes on Android.** Its JS commit looks cheap because
+  the marker views are built on the UI thread afterwards, and that is where the 250 ms p90 and
+  4.4 s p99 frames come from. react-native-google-maps' frames don't change between 300 and 2000.
+- **On iOS the JS-side numbers are even.** The iOS SDK handles markers well, and the simulator
+  can't measure UI-thread frames. The difference is memory over navigation: 29 MB of growth
+  against 93–135 MB.
+- **An emulator on a laptop is not a low-end phone.** Compare the libraries with each other,
+  not with your device.
+
+Full tables (ready time, mount cost, 300-marker iOS rows), method and caveats are in
+[docs/DESIGN.md](docs/DESIGN.md#benchmark). To reproduce, see [AGENTS.md](AGENTS.md#commands);
+`npm run e2e:bench:android` and `npm run e2e:bench:ios` drive the runs and print the tables.
+
+## How it stays fast
+
+**Markers are plain objects, not components.** react-native-maps renders every marker as a React
+view backed by a native view, which Android snapshots to a bitmap and keeps in sync. That is the
+cost in the chart above. Here `markers` is an array of data:
+
+1. JS keeps the previous array and diffs it by `id`. An entry with the same reference as last
+   time costs nothing; a rebuilt one costs a shallow field compare.
+2. Only upserts and removals cross to native, in one call.
+3. Native keeps `id → SDK marker` and sets only the fields that changed.
+4. Icons are decoded once per (image, size) and shared across every map in the process, so 2000
+   pins with three icon variants mean three bitmaps.
+5. A tap sends back only the marker's `id`.
+
+Polylines, polygons and circles work the same way.
+
+**Events fire once, not per frame.** `onCameraIdle` fires when a move ends, with the camera,
+bounds and whether a gesture caused it. There is no per-frame region event to throttle.
+
+**Built for the New Architecture.** Diffs go to native through Expo view functions (JSI calls on
+the native view) instead of props, so a marker update never re-sends the whole array and never
+re-applies on an unrelated re-render. Android records are `@OptimizedRecord`s, converted without
+reflection.
+
+**The lifecycle is a state machine.** On Android a `MapView` is created exactly once per view and
+only paused and resumed on detach and re-attach. Re-creating it on every re-attach leaked a
+~4 MB renderer each time in the app this replaced. A memory regression test pushes and pops a
+300-marker map in a loop and fails if the heap keeps growing.
+
+**SDK bugs are fixed, not passed on.** Neither native SDK respects `zIndex` when overlapping
+markers are tapped. react-native-google-maps resolves the tap itself, so the marker drawn on top gets it.
+
+The reasoning behind each decision is in [docs/DESIGN.md](docs/DESIGN.md).
+
+## API
+
+All props and types, with docs, are in [`src/types.ts`](src/types.ts).
+
+| | |
+|---|---|
+| **Data** | `markers`, `polylines`, `polygons`, `circles`: arrays of plain objects keyed by `id` |
+| **Camera** | `initialCamera` (`center`, `zoom`, `bearing`, `tilt`), `padding`, `minZoom`, `maxZoom` |
+| **Look** | `mapType` (`normal`, `satellite`, `hybrid`, `terrain`), `mapId`, `mapStyle`, `liteMode` (Android) |
+| **Gestures** | `scrollEnabled`, `zoomEnabled`, `rotateEnabled`, `tiltEnabled`, `zoomControlsEnabled`, `zoomControlsPosition` (web), `gestureHandling` (web) |
+| **Location** | `showsUserLocation` (native, needs the location permission) |
+| **Events** | `onMapReady`, `onPress`, `onMarkerPress`, `onCameraMoveStart`, `onCameraIdle` |
+| **Web** | `apiKey`, `mapId`, `language` |
+
+Ref commands, all promises that wait for the map to be ready:
+
+```ts
+animateCamera(camera: Partial<Camera>, options?: { duration?: number }): Promise<void>
+fitBounds(coordinates: LatLng[], options?: { padding?: number | EdgeInsets; animated?: boolean }): Promise<void>
+getCamera(): Promise<Required<Camera>>
+getBounds(): Promise<Bounds>
+```
+
+A marker is `id` and `coordinate`, plus optional `icon` (a `require()`d image or `{ uri }`),
+`iconSize`, `anchor`, `zIndex`, `opacity`, `rotation`, `flat`, `tappable`,
+`accessibilityLabel` and `collisionBehavior` (web). Treat the arrays as immutable and keep unchanged entries referentially
+stable (`useMemo`, or rebuild only the entries that changed); that is what makes updates free.
+
+### Scope
+
+Out of scope until a consumer needs them: callouts and info windows, custom React views as
+markers, heatmaps, KML/GeoJSON, tile overlays, Apple Maps, and built-in clustering. If you need
+those today, react-native-maps is the better choice.
+
+## Coming from react-native-maps
+
+| react-native-maps | react-native-google-maps |
+|---|---|
+| `<MapView provider={PROVIDER_GOOGLE}>` | `<GoogleMap>` (always Google) |
+| `<Marker coordinate image anchor zIndex />` children | `markers={[{ id, coordinate, icon, anchor, zIndex }]}` |
+| `<Polyline strokeColor strokeWidth lineDashPattern />` | `polylines={[{ id, coordinates, color, width, dashPattern }]}` |
+| `<Polygon>`, `<Circle>` children | `polygons`, `circles` props |
+| `initialRegion` (deltas) | `initialCamera` (`center`, `zoom`) |
+| `onRegionChangeComplete` | `onCameraIdle` |
+| `mapPadding` | `padding` |
+| `customMapStyle` | `mapStyle` |
+| `pitchEnabled` | `tiltEnabled` |
+| `fitToCoordinates(coords, { edgePadding })` | `fitBounds(coords, { padding })` |
+| `getMapBoundaries()` | `getBounds()` |
+
+## Platform differences
+
+| | Android | iOS | Web |
+|---|---|---|---|
+| `padding` | SDK padding | SDK padding | only used by `fitBounds` |
+| `tappable: false` | swallows the tap | tap falls through | not clickable |
+| `liteMode` | ✅ | – | – |
+| `zoomControlsEnabled` | ✅ | – | ✅ |
+| `zoomControlsPosition` | – (bottom right) | – | ✅ |
+| `showsUserLocation` | ✅ (needs permission) | ✅ (needs permission) | – |
+| `mapStyle` | ignored when `mapId` is set | same | same, and markers need a `mapId`, so a styled map with markers uses cloud styling |
+| `mapType` | ✅ | ✅ | ✅ (with a `mapId`, satellite and hybrid switch to raster rendering and take a moment to load) |
+| Marker `anchor` | ✅ | ✅ | needs a known icon size: `iconSize`, a `require()`d image, or `{ uri, width, height }` |
+| Markers | `Marker` | `GMSMarker` | `AdvancedMarkerElement`, needs `mapId` (the legacy `google.maps.Marker` is deprecated and not used) |
+| Marker `rotation` | ✅ | ✅ | ✅ |
+| Marker `collisionBehavior` | – | – | ✅ (classic native markers always show and never hide map labels) |
+| Marker `flat` | ✅ | ✅ | – |
+| Polyline `dashPattern` | ✅ | ✅ (dash lengths are converted to metres at the current zoom and redone when it changes) | first dash/gap pair only |
+| Polygon holes | either winding | either winding | either winding (react-native-google-maps reverses holes that wind like the outline) |
+
+Polylines, polygons and circles are not tappable on any platform: a tap on one is a map press
+(`onPress`).
+
+## Development
+
+```sh
+npm install && npm install --prefix example
+cp example/.env.example example/.env   # fill in dev keys; never put keys in .env.example
+
+npm run typecheck && npm run lint && npm test   # JS
+npm run test:ios                                # Swift (SwiftPM, no simulator)
+npm run test:android                            # Kotlin (needs example/android, see AGENTS.md)
+
+npm run e2e:web             # Playwright
+npm run e2e:native          # Maestro, against a running simulator/emulator
+npm run e2e:memory:android  # store open/back loop, fails if memory keeps growing
+npm run e2e:bench:android   # bench app vs react-native-maps (release build)
+npm run e2e:bench:ios       # bench app on the simulator, one library per build (release build)
+```
+
+The example app in [`example/`](example/) is a store map with 300 markers that runs the same flow
+as the Bounce search map: tap a pin to focus it, tap again to open the store, go back. The
+[`bench/`](bench/) app is separate and also links react-native-maps for the comparison. After a
+new benchmark run, update the tables in `docs/DESIGN.md` and the numbers in
+`docs/assets/bench-chart.mjs`, then run it to redraw the chart.
+
+CI ([`ci.yml`](.github/workflows/ci.yml)) runs the unit tests on every push and, when the
+repository has the Maps key secrets, the web, iOS and Android E2E suites and the memory test.
+[`bench.yml`](.github/workflows/bench.yml) builds the bench app on every platform and flavour.
+
+Working on this with an AI agent? Start with [AGENTS.md](AGENTS.md).
+
+## License
+
+[MIT](LICENSE) © Bounce Inc.

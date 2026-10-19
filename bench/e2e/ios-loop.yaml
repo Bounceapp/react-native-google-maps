@@ -1,0 +1,20 @@
+appId: ${APP_ID}
+name: Open the benchmark screen and leave it LOOPS times (memory growth); expects the app on Home
+---
+- repeat:
+    times: ${LOOPS}
+    commands:
+      - tapOn:
+          id: "bench-${LIB}-${COUNT}"
+      - extendedWaitUntil:
+          visible:
+            text: ".*phase:ready.*"
+          timeout: 120000
+      - waitForAnimationToEnd:
+          timeout: 1000
+      - tapOn:
+          id: bench-back
+      - extendedWaitUntil:
+          visible:
+            id: "bench-${LIB}-${COUNT}"
+          timeout: 30000

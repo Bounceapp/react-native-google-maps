@@ -1,0 +1,18 @@
+appId: ${APP_ID}
+name: Marker and polyline updates apply without losing markers
+---
+- runFlow: ../subflows/open-map.yaml
+- repeat:
+    times: 5
+    commands:
+      - tapOn:
+          id: shuffle
+- tapOn:
+    id: route
+- assertVisible: "Hide route"
+- tapOn:
+    id: route
+- assertVisible:
+    text: ".*markers:300.*"
+- assertVisible: "Store 0"
+- assertVisible: "Store 299"

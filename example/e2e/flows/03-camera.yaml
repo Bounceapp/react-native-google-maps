@@ -1,0 +1,16 @@
+appId: ${APP_ID}
+name: Camera commands move the map and report idle
+---
+- runFlow: ../subflows/open-map.yaml
+- tapOn:
+    id: zoom-in
+- extendedWaitUntil:
+    visible:
+      text: ".*event:idle:13\\.0:api.*"
+    timeout: 5000
+- tapOn:
+    id: fit
+- extendedWaitUntil:
+    visible:
+      text: ".*event:idle:1[0-2]\\.\\d:api.*"
+    timeout: 5000

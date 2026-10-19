@@ -1,34 +1,71 @@
 package com.usebounce.googlemaps
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarkerHitTestTest {
-  private fun box(id: String, left: Float, top: Float, size: Float = 40f, z: Float = 0f) =
-    HitBox(id, left, top, size, size, z)
+  /** A 40×40 icon anchored at its centre, sitting on (x, y). */
+  private fun box(id: String, x: Float, y: Float, z: Float = 0f, rotation: Float = 0f) =
+    HitBox(id, x, y, anchorX = 0.5f, anchorY = 0.5f, width = 40f, height = 40f, rotation = rotation, zIndex = z)
 
   @Test fun `picks the higher zIndex among overlapping markers`() {
-    val boxes = sequenceOf(box("below", 0f, 0f), box("focused", 10f, 10f, z = 10f))
-    assertEquals("focused", topmostHit(boxes, 20f, 20f, sdkChoice = "below"))
+    val boxes = sequenceOf(box("below", 20f, 20f), box("focused", 30f, 30f, z = 10f))
+    assertEquals("focused", topmostHit(boxes, 25f, 25f, sdkChoice = "below"))
   }
 
   @Test fun `keeps the SDK choice on equal zIndex`() {
-    val boxes = sequenceOf(box("a", 0f, 0f), box("b", 10f, 10f))
-    assertEquals("b", topmostHit(boxes, 20f, 20f, sdkChoice = "b"))
-    assertEquals("a", topmostHit(boxes, 20f, 20f, sdkChoice = "a"))
+    val boxes = sequenceOf(box("a", 20f, 20f), box("b", 30f, 30f))
+    assertEquals("b", topmostHit(boxes, 25f, 25f, sdkChoice = "b"))
+    assertEquals("a", topmostHit(boxes, 25f, 25f, sdkChoice = "a"))
+  }
+
+  @Test fun `an SDK choice that isn't a candidate doesn't win a tie`() {
+    // E.g. the SDK picked an untappable marker, which has no box.
+    val boxes = sequenceOf(box("a", 20f, 20f), box("b", 30f, 30f))
+    assertEquals("a", topmostHit(boxes, 25f, 25f, sdkChoice = "untappable"))
   }
 
   @Test fun `ignores markers that don't contain the touch`() {
-    val boxes = sequenceOf(box("far", 200f, 200f, z = 99f), box("hit", 0f, 0f))
-    assertEquals("hit", topmostHit(boxes, 20f, 20f, sdkChoice = "hit"))
+    val boxes = sequenceOf(box("far", 200f, 200f, z = 99f), box("hit", 20f, 20f))
+    assertEquals("hit", topmostHit(boxes, 20f, 20f, sdkChoice = "far"))
   }
 
-  @Test fun `falls back to the SDK choice when nothing contains the touch`() {
-    // E.g. the SDK hit-tests a slightly larger area than our icon rectangle.
-    assertEquals("sdk", topmostHit(sequenceOf(box("a", 100f, 100f)), 0f, 0f, sdkChoice = "sdk"))
+  @Test fun `negative zIndex loses to the default`() {
+    val boxes = sequenceOf(box("low", 20f, 20f, z = -1f), box("default", 20f, 20f))
+    assertEquals("default", topmostHit(boxes, 20f, 20f, sdkChoice = "low"))
   }
 
-  @Test fun `edges count as inside`() {
-    assertEquals("a", topmostHit(sequenceOf(box("a", 0f, 0f, z = 1f)), 40f, 40f, sdkChoice = "x"))
+  @Test fun `null when nothing contains the touch`() {
+    assertNull(topmostHit(sequenceOf(box("a", 100f, 100f)), 0f, 0f, sdkChoice = "a"))
+    assertNull(topmostHit(emptySequence(), 0f, 0f, sdkChoice = null))
+  }
+
+  @Test fun `the anchor places the icon`() {
+    // The default anchor: bottom centre, so the icon sits above the point.
+    val pin = HitBox("pin", 100f, 100f, anchorX = 0.5f, anchorY = 1f, width = 26f, height = 40f, rotation = 0f, zIndex = 0f)
+    assertTrue(pin.contains(100f, 70f))
+    assertFalse(pin.contains(100f, 110f))
+    assertTrue(pin.contains(87f, 60f)) // top-left corner: edges count as inside
+  }
+
+  @Test fun `a rotated marker is hit where it is drawn`() {
+    // 20 wide, 60 tall, anchored at its centre. Turned 90° clockwise it is drawn 60 wide, 20 tall.
+    val upright = HitBox("m", 100f, 100f, 0.5f, 0.5f, width = 20f, height = 60f, rotation = 0f, zIndex = 0f)
+    val turned = upright.copy(rotation = 90f)
+    assertTrue(upright.contains(100f, 125f))
+    assertFalse(upright.contains(125f, 100f))
+    assertTrue(turned.contains(125f, 100f))
+    assertFalse(turned.contains(100f, 125f))
+  }
+
+  @Test fun `rotation turns about the anchor`() {
+    // A bottom-anchored 20×60 marker turned 90° clockwise points right from its anchor point.
+    val pin = HitBox("m", 100f, 100f, 0.5f, 1f, width = 20f, height = 60f, rotation = 90f, zIndex = 0f)
+    assertTrue(pin.contains(130f, 100f))
+    assertFalse(pin.contains(70f, 100f))
+    assertFalse(pin.contains(100f, 70f))
   }
 }

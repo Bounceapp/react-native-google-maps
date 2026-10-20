@@ -186,6 +186,11 @@ installed side by side.
 - **Swift unit tests only cover SDK-free files** (`FeatureLayer.swift`, `Geometry.swift`). Keep
   testable logic in files that don't import UIKit or GoogleMaps, and list them in
   `ios/Package.swift`.
+- **The iOS pod compiles in Swift 6 language mode** (podspec and `ios/Package.swift`), so data
+  races are compile errors. Expo's `AsyncFunction` closures are nonisolated even with
+  `runOnQueue(.main)`: call the view inside `MainActor.assumeIsolated`, and return `Sendable`
+  values (`CameraValues`, not `[String: Any]`). After changing `swift_version`, re-run
+  `pod install` in `example/ios`, or the Pods project keeps the old mode.
 
 ## Before you finish
 

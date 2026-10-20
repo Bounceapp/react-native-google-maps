@@ -2,7 +2,9 @@ import ExpoModulesCore
 import GoogleMaps
 import UIKit.UIGestureRecognizerSubclass
 
-final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
+// The delegate conformance is isolated to the main actor: the SDK's headers don't say so, but it
+// calls its delegate on the main thread, and every callback here touches the view.
+final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   // Props. Applied in onPropsUpdated, after each batch of prop changes.
   var initialCamera: CameraRecord?
   var mapId: String?
@@ -127,6 +129,8 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
     // GMSMapView and its overlays hold each other strongly; clear() breaks that so the map can be
     // freed. Don't touch the feature layers here: a lazy layer that was never used would be
     // created now, and forming its `unowned self` capture during deallocation is a fatal error.
+    // assumeIsolated traps off the main thread, so every strong reference to the view must be
+    // main-actor owned: Expo's view registry is, and the icon loads only capture it weakly.
     MainActor.assumeIsolated {
       mapView?.clear()
       mapView?.delegate = nil
@@ -361,14 +365,14 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
     CATransaction.commit()
   }
 
-  func getCamera() throws -> [String: Any] {
+  func getCamera() throws -> CameraValues {
     guard let mapView else { throw MapNotReadyException() }
-    return cameraDictionary(mapView.camera)
+    return CameraValues(mapView.camera)
   }
 
-  func getBounds() throws -> [String: Any] {
+  func getBounds() throws -> BoundsValues {
     guard let mapView else { throw MapNotReadyException() }
-    return boundsDictionary(mapView)
+    return BoundsValues(mapView)
   }
 
   private func camera(from record: CameraRecord, current: GMSCameraPosition?) -> GMSCameraPosition {
@@ -379,24 +383,6 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
       zoom: record.zoom.map(Float.init) ?? current?.zoom ?? 0,
       bearing: record.bearing ?? current?.bearing ?? 0,
       viewingAngle: record.tilt ?? current?.viewingAngle ?? 0)
-  }
-
-  private func cameraDictionary(_ camera: GMSCameraPosition) -> [String: Any] {
-    [
-      "center": coordinateDictionary(camera.target),
-      "zoom": Double(camera.zoom),
-      "bearing": camera.bearing,
-      "tilt": camera.viewingAngle,
-    ]
-  }
-
-  private func boundsDictionary(_ mapView: GMSMapView) -> [String: Any] {
-    let bounds = GMSCoordinateBounds(region: mapView.projection.visibleRegion())
-    return ["northEast": coordinateDictionary(bounds.northEast), "southWest": coordinateDictionary(bounds.southWest)]
-  }
-
-  private func coordinateDictionary(_ c: CLLocationCoordinate2D) -> [String: Any] {
-    ["latitude": c.latitude, "longitude": c.longitude]
   }
 
   // MARK: - GMSMapViewDelegate
@@ -440,8 +426,52 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
       dashZoom = position.zoom
       polylines.forEach { data, polyline in applyDashes(polyline, data) }
     }
-    onCameraIdle(["camera": cameraDictionary(position), "bounds": boundsDictionary(mapView), "gesture": lastMoveWasGesture])
+    onCameraIdle(["camera": CameraValues(position).dictionary, "bounds": BoundsValues(mapView).dictionary, "gesture": lastMoveWasGesture])
   }
+}
+
+// MARK: - Values sent to JS
+
+// Plain values, not dictionaries: `getCamera` and `getBounds` return them from the main actor
+// through assumeIsolated, which only lets Sendable results out.
+
+struct CameraValues: Sendable {
+  let center: CLLocationCoordinate2D
+  let zoom: Double
+  let bearing: Double
+  let tilt: Double
+
+  @MainActor
+  init(_ camera: GMSCameraPosition) {
+    center = camera.target
+    zoom = Double(camera.zoom)
+    bearing = camera.bearing
+    tilt = camera.viewingAngle
+  }
+
+  var dictionary: [String: Any] {
+    ["center": coordinateDictionary(center), "zoom": zoom, "bearing": bearing, "tilt": tilt]
+  }
+}
+
+struct BoundsValues: Sendable {
+  let northEast: CLLocationCoordinate2D
+  let southWest: CLLocationCoordinate2D
+
+  @MainActor
+  init(_ mapView: GMSMapView) {
+    let bounds = GMSCoordinateBounds(region: mapView.projection.visibleRegion())
+    northEast = bounds.northEast
+    southWest = bounds.southWest
+  }
+
+  var dictionary: [String: Any] {
+    ["northEast": coordinateDictionary(northEast), "southWest": coordinateDictionary(southWest)]
+  }
+}
+
+func coordinateDictionary(_ c: CLLocationCoordinate2D) -> [String: Any] {
+  ["latitude": c.latitude, "longitude": c.longitude]
 }
 
 /// Size of the SDK's default red pin, used for hit testing markers without an icon.
@@ -469,6 +499,8 @@ final class TouchRecorder: UIGestureRecognizer, UIGestureRecognizerDelegate {
   }
 }
 
+// Expo's Exception is `@unchecked Sendable` and subclasses must restate it. Safe: no state of
+// its own, and `reason` is a constant.
 final class MapNotReadyException: Exception, @unchecked Sendable {
   override var reason: String { "The map is not ready" }
 }

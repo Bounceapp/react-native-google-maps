@@ -40,7 +40,7 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
   private lazy var polylines = FeatureLayer<PolylineRecord, GMSPolyline>(
     idOf: { $0.id },
     create: { [unowned self] in createPolyline($0) },
-    update: { [unowned self] handle, _, next in configure(handle, next) },
+    update: { [unowned self] in configure($0, $2, previous: $1) },
     remove: { $0.map = nil }
   )
 
@@ -53,7 +53,7 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
       polygon.map = mapView
       return polygon
     },
-    update: { [unowned self] handle, _, next in configure(handle, next) },
+    update: { [unowned self] in configure($0, $2, previous: $1) },
     remove: { $0.map = nil }
   )
 
@@ -65,7 +65,7 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
       circle.map = mapView
       return circle
     },
-    update: { [unowned self] handle, _, next in configure(handle, next) },
+    update: { [unowned self] in configure($0, $2, previous: $1) },
     remove: { $0.map = nil }
   )
 
@@ -276,32 +276,40 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
     return polyline
   }
 
-  private func configure(_ polyline: GMSPolyline, _ data: PolylineRecord) {
-    polyline.path = path(data.coordinates)
-    polyline.strokeColor = color(fromARGB: data.color)
-    polyline.strokeWidth = data.width
-    polyline.geodesic = data.geodesic
-    polyline.zIndex = Int32(data.zIndex)
-    applyDashes(polyline, data)
+  /// Sets what differs from `previous`, everything without one: a new path makes the SDK copy and
+  /// re-tessellate the whole line.
+  private func configure(_ polyline: GMSPolyline, _ data: PolylineRecord, previous: PolylineRecord? = nil) {
+    if previous?.coordinates != data.coordinates { polyline.path = path(data.coordinates) }
+    if previous?.color != data.color { polyline.strokeColor = color(fromARGB: data.color) }
+    if previous?.width != data.width { polyline.strokeWidth = data.width }
+    if previous?.geodesic != data.geodesic { polyline.geodesic = data.geodesic }
+    if previous?.zIndex != data.zIndex { polyline.zIndex = Int32(data.zIndex) }
+    // The dash spans are built from the path and the colour.
+    if previous?.coordinates != data.coordinates || previous?.color != data.color
+      || previous?.dashPattern != data.dashPattern {
+      applyDashes(polyline, data)
+    }
   }
 
-  private func configure(_ polygon: GMSPolygon, _ data: PolygonRecord) {
-    polygon.path = path(data.coordinates)
-    polygon.holes = data.holes.map(path)
-    polygon.fillColor = color(fromARGB: data.fillColor)
-    polygon.strokeColor = color(fromARGB: data.strokeColor)
-    polygon.strokeWidth = data.strokeWidth
-    polygon.geodesic = data.geodesic
-    polygon.zIndex = Int32(data.zIndex)
+  private func configure(_ polygon: GMSPolygon, _ data: PolygonRecord, previous: PolygonRecord? = nil) {
+    if previous?.coordinates != data.coordinates { polygon.path = path(data.coordinates) }
+    if previous?.holes != data.holes { polygon.holes = data.holes.map(path) }
+    if previous?.fillColor != data.fillColor { polygon.fillColor = color(fromARGB: data.fillColor) }
+    if previous?.strokeColor != data.strokeColor { polygon.strokeColor = color(fromARGB: data.strokeColor) }
+    if previous?.strokeWidth != data.strokeWidth { polygon.strokeWidth = data.strokeWidth }
+    if previous?.geodesic != data.geodesic { polygon.geodesic = data.geodesic }
+    if previous?.zIndex != data.zIndex { polygon.zIndex = Int32(data.zIndex) }
   }
 
-  private func configure(_ circle: GMSCircle, _ data: CircleRecord) {
-    circle.position = CLLocationCoordinate2D(latitude: data.latitude, longitude: data.longitude)
-    circle.radius = data.radius
-    circle.fillColor = color(fromARGB: data.fillColor)
-    circle.strokeColor = color(fromARGB: data.strokeColor)
-    circle.strokeWidth = data.strokeWidth
-    circle.zIndex = Int32(data.zIndex)
+  private func configure(_ circle: GMSCircle, _ data: CircleRecord, previous: CircleRecord? = nil) {
+    if previous?.latitude != data.latitude || previous?.longitude != data.longitude {
+      circle.position = CLLocationCoordinate2D(latitude: data.latitude, longitude: data.longitude)
+    }
+    if previous?.radius != data.radius { circle.radius = data.radius }
+    if previous?.fillColor != data.fillColor { circle.fillColor = color(fromARGB: data.fillColor) }
+    if previous?.strokeColor != data.strokeColor { circle.strokeColor = color(fromARGB: data.strokeColor) }
+    if previous?.strokeWidth != data.strokeWidth { circle.strokeWidth = data.strokeWidth }
+    if previous?.zIndex != data.zIndex { circle.zIndex = Int32(data.zIndex) }
   }
 
   private func path(_ flat: [Double]) -> GMSMutablePath {

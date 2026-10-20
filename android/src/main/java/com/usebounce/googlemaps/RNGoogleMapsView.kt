@@ -19,13 +19,10 @@ import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.Circle
 import com.google.android.gms.maps.model.CircleOptions
-import com.google.android.gms.maps.model.Dash
-import com.google.android.gms.maps.model.Gap
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
-import com.google.android.gms.maps.model.PatternItem
 import com.google.android.gms.maps.model.Polygon
 import com.google.android.gms.maps.model.PolygonOptions
 import com.google.android.gms.maps.model.Polyline
@@ -103,21 +100,21 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private val polylines = FeatureLayer<PolylineRecord, Polyline>(
     idOf = { it.id },
     create = { requireMap().addPolyline(polylineOptions(it)) },
-    update = { handle, _, next -> updatePolyline(handle, next) },
+    update = ::updatePolyline,
     remove = { it.remove() },
   )
 
   private val polygons = FeatureLayer<PolygonRecord, Polygon>(
     idOf = { it.id },
     create = { requireMap().addPolygon(polygonOptions(it)) },
-    update = { handle, _, next -> updatePolygon(handle, next) },
+    update = ::updatePolygon,
     remove = { it.remove() },
   )
 
   private val circles = FeatureLayer<CircleRecord, Circle>(
     idOf = { it.id },
     create = { requireMap().addCircle(circleOptions(it)) },
-    update = { handle, _, next -> updateCircle(handle, next) },
+    update = ::updateCircle,
     remove = { it.remove() },
   )
 
@@ -444,18 +441,19 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private fun polylineOptions(data: PolylineRecord) = PolylineOptions()
     .addAll(points(data.coordinates))
     .color(argb(data.color))
-    .width(px(data.width).toFloat())
-    .pattern(pattern(data.dashPattern))
+    .width(pxF(data.width))
+    .pattern(pattern(data.dashPattern, density))
     .geodesic(data.geodesic)
     .zIndex(data.zIndex.toFloat())
 
-  private fun updatePolyline(polyline: Polyline, data: PolylineRecord) {
-    polyline.points = points(data.coordinates)
-    polyline.color = argb(data.color)
-    polyline.width = px(data.width).toFloat()
-    polyline.pattern = pattern(data.dashPattern)
-    polyline.isGeodesic = data.geodesic
-    polyline.zIndex = data.zIndex.toFloat()
+  // Sets only what changed: a new path makes the SDK copy and re-tessellate the whole line.
+  private fun updatePolyline(polyline: Polyline, previous: PolylineRecord, next: PolylineRecord) {
+    if (!previous.coordinates.contentEquals(next.coordinates)) polyline.points = points(next.coordinates)
+    if (previous.color != next.color) polyline.color = argb(next.color)
+    if (previous.width != next.width) polyline.width = pxF(next.width)
+    if (!previous.dashPattern.contentEquals(next.dashPattern)) polyline.pattern = pattern(next.dashPattern, density)
+    if (previous.geodesic != next.geodesic) polyline.isGeodesic = next.geodesic
+    if (previous.zIndex != next.zIndex) polyline.zIndex = next.zIndex.toFloat()
   }
 
   // Shapes aren't clickable (the SDK default), so taps reach the map's click listener.
@@ -464,18 +462,18 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     .apply { data.holes.forEach { addHole(points(it)) } }
     .fillColor(argb(data.fillColor))
     .strokeColor(argb(data.strokeColor))
-    .strokeWidth(px(data.strokeWidth).toFloat())
+    .strokeWidth(pxF(data.strokeWidth))
     .geodesic(data.geodesic)
     .zIndex(data.zIndex.toFloat())
 
-  private fun updatePolygon(polygon: Polygon, data: PolygonRecord) {
-    polygon.points = points(data.coordinates)
-    polygon.holes = data.holes.map(::points)
-    polygon.fillColor = argb(data.fillColor)
-    polygon.strokeColor = argb(data.strokeColor)
-    polygon.strokeWidth = px(data.strokeWidth).toFloat()
-    polygon.isGeodesic = data.geodesic
-    polygon.zIndex = data.zIndex.toFloat()
+  private fun updatePolygon(polygon: Polygon, previous: PolygonRecord, next: PolygonRecord) {
+    if (!previous.coordinates.contentEquals(next.coordinates)) polygon.points = points(next.coordinates)
+    if (!sameHoles(previous.holes, next.holes)) polygon.holes = next.holes.map(::points)
+    if (previous.fillColor != next.fillColor) polygon.fillColor = argb(next.fillColor)
+    if (previous.strokeColor != next.strokeColor) polygon.strokeColor = argb(next.strokeColor)
+    if (previous.strokeWidth != next.strokeWidth) polygon.strokeWidth = pxF(next.strokeWidth)
+    if (previous.geodesic != next.geodesic) polygon.isGeodesic = next.geodesic
+    if (previous.zIndex != next.zIndex) polygon.zIndex = next.zIndex.toFloat()
   }
 
   private fun circleOptions(data: CircleRecord) = CircleOptions()
@@ -483,28 +481,18 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     .radius(data.radius)
     .fillColor(argb(data.fillColor))
     .strokeColor(argb(data.strokeColor))
-    .strokeWidth(px(data.strokeWidth).toFloat())
+    .strokeWidth(pxF(data.strokeWidth))
     .zIndex(data.zIndex.toFloat())
 
-  private fun updateCircle(circle: Circle, data: CircleRecord) {
-    circle.center = LatLng(data.latitude, data.longitude)
-    circle.radius = data.radius
-    circle.fillColor = argb(data.fillColor)
-    circle.strokeColor = argb(data.strokeColor)
-    circle.strokeWidth = px(data.strokeWidth).toFloat()
-    circle.zIndex = data.zIndex.toFloat()
-  }
-
-  private fun argb(value: Double): Int = value.toLong().toInt()
-
-  private fun points(flat: DoubleArray): List<LatLng> =
-    List(flat.size / 2) { LatLng(flat[it * 2], flat[it * 2 + 1]) }
-
-  private fun pattern(dashes: DoubleArray): List<PatternItem>? {
-    if (dashes.isEmpty()) return null
-    return dashes.mapIndexed { i, length ->
-      if (i % 2 == 0) Dash(px(length).toFloat()) else Gap(px(length).toFloat())
+  private fun updateCircle(circle: Circle, previous: CircleRecord, next: CircleRecord) {
+    if (previous.latitude != next.latitude || previous.longitude != next.longitude) {
+      circle.center = LatLng(next.latitude, next.longitude)
     }
+    if (previous.radius != next.radius) circle.radius = next.radius
+    if (previous.fillColor != next.fillColor) circle.fillColor = argb(next.fillColor)
+    if (previous.strokeColor != next.strokeColor) circle.strokeColor = argb(next.strokeColor)
+    if (previous.strokeWidth != next.strokeWidth) circle.strokeWidth = pxF(next.strokeWidth)
+    if (previous.zIndex != next.zIndex) circle.zIndex = next.zIndex.toFloat()
   }
 
   // endregion
@@ -568,7 +556,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   private fun requireMap(): GoogleMap = map ?: throw MapNotReadyException()
 
-  private fun px(dp: Double): Int = (dp * density).toInt()
+  private fun px(dp: Double): Int = px(dp, density)
+
+  private fun pxF(dp: Double): Float = pxF(dp, density)
 }
 
 private suspend fun MapView.awaitMap(): GoogleMap =

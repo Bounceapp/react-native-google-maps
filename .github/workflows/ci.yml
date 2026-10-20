@@ -44,7 +44,7 @@ jobs:
       - run: npx expo prebuild --platform android --no-install
         working-directory: example
         env: { CI: 1 }
-      - run: ./gradlew :bounceapp-react-native-google-maps:testDebugUnitTest
+      - run: ./gradlew :bounceapp-react-native-google-maps:testDebugUnitTest :bounceapp-react-native-google-maps:lintDebug
         working-directory: example/android
 
   web-e2e:

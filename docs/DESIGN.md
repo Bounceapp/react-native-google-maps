@@ -152,7 +152,7 @@ key by other means works too; it doesn't depend on the AppDelegate patch Expo's 
 | Layer | Tool | Covers |
 |---|---|---|
 | JS unit | Jest | diffing, normalisation, prop mapping, web adapter (mocked `google.maps`) |
-| Android unit | JUnit + Robolectric | marker registry, icon cache keys, lifecycle state machine |
+| Android unit | JUnit (plain JVM) | marker registry, hit testing, icon sizes, lifecycle state machine, lifecycle wiring (`MapHostWiring`: detach debounce, host observer, drop) |
 | iOS unit | XCTest | marker registry, icon cache keys |
 | E2E native | Maestro on the example app | render, marker tap, camera commands, navigation push/pop |
 | E2E web | Playwright on the example app | same scenarios |

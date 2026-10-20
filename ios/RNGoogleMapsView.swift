@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import GoogleMaps
+import OSLog
 import UIKit.UIGestureRecognizerSubclass
 
 // The delegate conformance is isolated to the main actor: the SDK's headers don't say so, but it
@@ -139,38 +140,58 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   // MARK: - Props
 
+  /// What the map has been given. The defaults are a new GMSMapView's own, so the first apply
+  /// only sets what differs from them.
   private struct AppliedProps: Equatable {
     var mapStyle: String?
-    // A new GMSMapView is already .normal.
     var mapType: GMSMapViewType = .normal
-    var padding: UIEdgeInsets?
+    var padding: UIEdgeInsets = .zero
     var minZoom: Double?
     var maxZoom: Double?
+    var showsUserLocation = false
+    var scrollEnabled = true
+    var zoomEnabled = true
+    var rotateEnabled = true
+    var tiltEnabled = true
   }
 
+  /// Sets only what changed: every prop batch comes through here, and the SDK setters aren't free
+  /// (`isMyLocationEnabled` owns a location subscription, `mapStyle` re-parses the JSON).
   private func applyProps(_ mapView: GMSMapView) {
     let next = AppliedProps(
       mapStyle: mapStyle,
       mapType: mapViewType(mapType),
       padding: padding.map { UIEdgeInsets(top: $0.top, left: $0.left, bottom: $0.bottom, right: $0.right) } ?? .zero,
       minZoom: minZoom,
-      maxZoom: maxZoom
+      maxZoom: maxZoom,
+      showsUserLocation: showsUserLocation,
+      scrollEnabled: scrollEnabled,
+      zoomEnabled: zoomEnabled,
+      rotateEnabled: rotateEnabled,
+      tiltEnabled: tiltEnabled
     )
-    if next.mapStyle != applied.mapStyle {
-      mapView.mapStyle = next.mapStyle.flatMap { try? GMSMapStyle(jsonString: $0) }
-    }
+    if next.mapStyle != applied.mapStyle { applyMapStyle(next.mapStyle, to: mapView) }
     if next.mapType != applied.mapType { mapView.mapType = next.mapType }
-    if next.padding != applied.padding { mapView.padding = next.padding ?? .zero }
+    if next.padding != applied.padding { mapView.padding = next.padding }
     if next.minZoom != applied.minZoom || next.maxZoom != applied.maxZoom {
       mapView.setMinZoom(Float(next.minZoom ?? Double(kGMSMinZoomLevel)), maxZoom: Float(next.maxZoom ?? Double(kGMSMaxZoomLevel)))
     }
+    if next.showsUserLocation != applied.showsUserLocation { mapView.isMyLocationEnabled = next.showsUserLocation }
+    if next.scrollEnabled != applied.scrollEnabled { mapView.settings.scrollGestures = next.scrollEnabled }
+    if next.zoomEnabled != applied.zoomEnabled { mapView.settings.zoomGestures = next.zoomEnabled }
+    if next.rotateEnabled != applied.rotateEnabled { mapView.settings.rotateGestures = next.rotateEnabled }
+    if next.tiltEnabled != applied.tiltEnabled { mapView.settings.tiltGestures = next.tiltEnabled }
     applied = next
+  }
 
-    mapView.isMyLocationEnabled = showsUserLocation
-    mapView.settings.scrollGestures = scrollEnabled
-    mapView.settings.zoomGestures = zoomEnabled
-    mapView.settings.rotateGestures = rotateEnabled
-    mapView.settings.tiltGestures = tiltEnabled
+  /// A style the SDK rejects keeps the map on its previous one (what Android's `setMapStyle`
+  /// does too) and is logged, since a silently default-looking map is hard to trace back.
+  private func applyMapStyle(_ json: String?, to mapView: GMSMapView) {
+    do {
+      mapView.mapStyle = try json.map { try GMSMapStyle(jsonString: $0) }
+    } catch {
+      log.error("mapStyle rejected by the Maps SDK, keeping the previous style: \(error.localizedDescription, privacy: .public)")
+    }
   }
 
   private func mapViewType(_ type: MapType) -> GMSMapViewType {
@@ -344,7 +365,8 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     let clear = GMSStrokeStyle.solidColor(.clear)
     let styles = data.dashPattern.indices.map { $0 % 2 == 0 ? solid : clear }
     let lengths = data.dashPattern.map { NSNumber(value: $0 * metresPerPoint) }
-    polyline.spans = GMSStyleSpans(path, styles, lengths, .rhumb)
+    // Measured along the line as it is drawn: a geodesic polyline's segments are great circles.
+    polyline.spans = GMSStyleSpans(path, styles, lengths, data.geodesic ? .geodesic : .rhumb)
   }
 
   private func color(fromARGB value: Double) -> UIColor {
@@ -480,6 +502,8 @@ struct BoundsValues: Sendable {
 func coordinateDictionary(_ c: CLLocationCoordinate2D) -> [String: Any] {
   ["latitude": c.latitude, "longitude": c.longitude]
 }
+
+private let log = Logger(subsystem: "com.usebounce.googlemaps", category: "RNGoogleMapsView")
 
 /// Size of the SDK's default red pin, used for hit testing markers without an icon.
 private let defaultMarkerSize = CGSize(width: 26, height: 40)

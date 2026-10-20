@@ -149,7 +149,10 @@ installed side by side.
 - **Maestro can't interrupt an animation on iOS.** Its driver is XCTest, which waits for the app
   to be still before a tap or swipe lands, so a step "during" an 8 s camera animation runs after
   it. Have the app interrupt itself (`09-camera-interrupted.yaml` uses buttons that go back or
-  send another command 500 ms in) and assert on timings the app measured, not on Maestro's.
+  send another command 500 ms in) and assert on timings the app measured, not on Maestro's. For
+  an ad-hoc real gesture, `axe` (`brew install cameroncooke/axe/axe`) sends HID events at once:
+  `axe tap --label "Slow zoom" --udid …`, `axe swipe --start-x … --udid …`, and `axe describe-ui`
+  reads the status line.
 - **Native folders in `example/` are generated** (`ios/`, `android/` are gitignored). Don't edit
   them; change `app.json`/`app.config.ts` and re-prebuild.
 - **The iOS SDK is vendored, not a pod dependency.** Google stopped publishing GoogleMaps to

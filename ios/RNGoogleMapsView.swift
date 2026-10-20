@@ -364,9 +364,10 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   // MARK: - Camera
 
-  /// Resolves when the animation ends or something takes the camera over first: a later command
-  /// here, a gesture in willMove. The CATransaction completion alone would wait out the whole
-  /// duration either way. Unmounting rejects it (invalidate).
+  /// Resolves when the animation ends, or when a later command replaces it (the CATransaction
+  /// completion alone would wait out the whole duration). A gesture doesn't end it: the iOS SDK
+  /// animates on through one (checked with a HID swipe: the camera still reaches the target), unlike
+  /// Android, which stops the animation and settles there. Unmounting rejects it (invalidate).
   func animateCamera(_ record: CameraRecord, duration: Double, promise: Promise) {
     guard let mapView else { return promise.reject(MapNotReadyException()) }
     settlePendingAnimations()
@@ -440,11 +441,10 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   func mapView(_ mapView: GMSMapView, willMove gesture: Bool) {
     lastMoveWasGesture = gesture
-    if gesture { settlePendingAnimations() }
     onCameraMoveStart(["gesture": gesture])
   }
 
-  /// Interrupted animations count as finished, as on Android (`onCancel` resolves there).
+  /// A replaced animation counts as finished, as on Android (`onCancel` resolves there).
   private func settlePendingAnimations() {
     let pending = pendingAnimations
     pendingAnimations.removeAll()

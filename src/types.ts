@@ -194,8 +194,9 @@ export type FitBoundsOptions = {
 
 export type GoogleMapRef = {
   /**
-   * Fields left out keep their current value. Resolves when the animation ends, or when another
-   * command or a gesture interrupts it. Unmounting the map rejects it (`ERR_MAP_UNMOUNTED`).
+   * Fields left out keep their current value. Resolves when the animation ends or a later command
+   * replaces it. A gesture meanwhile stops the animation on Android (the promise settles there);
+   * the iOS SDK animates on through it. Unmounting the map rejects it (`ERR_MAP_UNMOUNTED`).
    */
   animateCamera: (camera: Partial<Camera>, options?: AnimateCameraOptions) => Promise<void>;
   fitBounds: (coordinates: LatLng[], options?: FitBoundsOptions) => Promise<void>;

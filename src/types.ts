@@ -132,6 +132,11 @@ export type GoogleMapProps = {
   testID?: string;
   /** Applied once, when the map is created. Move the camera afterwards through the ref. */
   initialCamera: Camera;
+  /**
+   * Diffed by `id` on every change, so the array can be rebuilt on each render. Items are treated
+   * as immutable, like React state: to change one, pass a new object, not the old one edited in
+   * place. The same goes for `polylines`, `polygons` and `circles`.
+   */
   markers?: MarkerData[];
   polylines?: PolylineData[];
   /** Not tappable: taps go to the map (`onPress`) or to markers. */

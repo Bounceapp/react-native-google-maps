@@ -141,6 +141,15 @@ describe('toWirePolyline', () => {
       dashPattern: [],
     });
   });
+  it("falls back to the default for a colour it can't convert, and warns in development", () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(toWirePolyline({ id: 'p', coordinates: [], color: 'reed' }).color).toBe(0xff000000);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the colour "reed"'));
+    warn.mockClear();
+    toWirePolyline({ id: 'p', coordinates: [] });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
 });
 
 describe('toWirePolygon', () => {

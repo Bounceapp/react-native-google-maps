@@ -5,7 +5,10 @@
 # Opens the 300-marker map, runs BATCHES × CYCLES open/back cycles and samples the app's memory
 # after each batch. Fails if memory keeps growing past the allowed budget.
 #
-#   APP_ID=com.usebounce.googlemaps.example ./measure-android.sh
+# The app must be debuggable (debug builds are; the example's release build is made debuggable by
+# plugins/withDebuggableRelease.js): forcing a GC goes through `run-as`.
+#
+#   ANDROID_SERIAL=emulator-5554 APP_ID=com.usebounce.googlemaps.example ./measure-android.sh
 set -euo pipefail
 
 APP_ID=${APP_ID:-com.usebounce.googlemaps.example}
@@ -14,35 +17,51 @@ CYCLES=${CYCLES:-10}
 # Allowed growth between the first and last sample (after warm-up), in MB.
 BUDGET_MB=${BUDGET_MB:-15}
 DIR=$(cd "$(dirname "$0")" && pwd)
+# adb reads ANDROID_SERIAL itself; Maestro needs it passed, or it may pick a plugged-in phone.
 ADB=${ADB:-adb}
+MAESTRO=(maestro)
+if [ -n "${ANDROID_SERIAL:-}" ]; then MAESTRO+=(--device "$ANDROID_SERIAL"); fi
+
+if ! $ADB shell run-as "$APP_ID" true >/dev/null 2>&1; then
+  echo "FAIL: $APP_ID is not debuggable, so the script can't force a GC (see the header)" >&2
+  exit 1
+fi
 
 sample() {
-  # Force a GC so we measure retained memory, not garbage.
+  # Force a GC so we measure retained memory, not garbage. SIGUSR1 makes ART collect, but only the
+  # app's own uid may send it: `adb shell kill` gets "Operation not permitted".
   local pid
   pid=$($ADB shell pidof "$APP_ID" | tr -d '\r')
-  $ADB shell kill -10 "$pid" >/dev/null 2>&1 || true # SIGUSR1: ART runs a GC
-  sleep 2
+  for _ in 1 2; do
+    $ADB shell run-as "$APP_ID" kill -10 "$pid" || return 1
+    sleep 2
+  done
   $ADB shell dumpsys meminfo "$APP_ID" | awk '
     /Java Heap:/ { java = $3 }
     /Native Heap:/ && !native { native = $3 }
     /Code:/ { code = $2 }
     /Private Other:/ { other = $3 }
     /TOTAL PSS:/ { total = $3 }
-    END { printf "%d %d %d %d %d\n", java / 1024, native / 1024, code / 1024, other / 1024, total / 1024 }'
+    /^ *Views:/ { views = $2 }
+    END { printf "%d %d %d %d %d %d\n", java / 1024, native / 1024, code / 1024, other / 1024, total / 1024, views }'
 }
 
 echo "Opening the map…"
-maestro test -e APP_ID="$APP_ID" "$DIR/../subflows/open-map.yaml" >/dev/null 2>&1
+"${MAESTRO[@]}" test -e APP_ID="$APP_ID" "$DIR/../subflows/open-map.yaml" >/dev/null 2>&1
 
-printf "%-8s %8s %8s %8s %8s %8s\n" cycles java_mb native_mb code_mb other_mb total_mb
-read -r java native code other total < <(sample)
-printf "%-8s %8s %8s %8s %8s %8s\n" 0 "$java" "$native" "$code" "$other" "$total"
+row() { printf "%-8s %8s %8s %8s %8s %8s %8s\n" "$@"; }
+row cycles java_mb native_mb code_mb other_mb total_mb views
+# Plain assignments, not `< <(sample)`: set -e ignores failures inside process substitutions.
+s=$(sample)
+read -r java native code other total views <<<"$s"
+row 0 "$java" "$native" "$code" "$other" "$total" "$views"
 
 baseline=""
 for batch in $(seq 1 "$BATCHES"); do
-  maestro test -e APP_ID="$APP_ID" -e CYCLES="$CYCLES" "$DIR/open-back-batch.yaml" >/dev/null 2>&1
-  read -r java native code other total < <(sample)
-  printf "%-8s %8s %8s %8s %8s %8s\n" $((batch * CYCLES)) "$java" "$native" "$code" "$other" "$total"
+  "${MAESTRO[@]}" test -e APP_ID="$APP_ID" -e CYCLES="$CYCLES" "$DIR/open-back-batch.yaml" >/dev/null 2>&1
+  s=$(sample)
+  read -r java native code other total views <<<"$s"
+  row $((batch * CYCLES)) "$java" "$native" "$code" "$other" "$total" "$views"
   # The first batch warms caches (icons, tiles, JIT); measure growth from there.
   if [ "$batch" -eq 1 ]; then baseline=$total; fi
 done

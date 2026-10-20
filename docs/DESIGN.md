@@ -55,7 +55,10 @@ hierarchy that gets snapshotted to a bitmap and kept in sync, and that is the ma
 it is slow with hundreds of pins. Here markers are plain objects:
 
 - JS keeps the previous list, diffs it by `id` (shallow field compare) and sends **only
-  upserts and removes** to native in one call.
+  upserts and removes** to native in one call. Items are immutable, like React state: an object
+  seen before isn't converted again, so an edit in place goes unnoticed (dev builds warn).
+- If native rejects a call (one bad item fails the whole batch), JS no longer knows what native
+  holds, so the next change of that list re-sends every item and repeats the failed removes.
 - Native keeps `id → SDK marker`. It updates only the fields that changed and caches one
   bitmap per icon key, so 300 pins with three icon variants mean three decoded bitmaps.
 - Tapping a marker sends back only its `id`. The SDK's default info window and
@@ -111,9 +114,15 @@ every re-attach, leaking a ~4 MB renderer each time. The rules here:
 - The `MapView` is created **once per RN view**, lazily on the first props update. That is
   when `mapId`, `liteMode` and `initialCamera` are known, because `GoogleMapOptions` only
   accepts them at construction.
-- Attach to window → `onStart` + `onResume`. Detach → `onPause` + `onStop`. Never
-  `onCreate` again.
-- App background/foreground is forwarded to attached maps.
+- An attached map follows its host: the lifecycle of the window it is in (the Activity, or a
+  dialog with an owner, like an RN `<Modal>`), read with `findViewTreeLifecycleOwner`, else the
+  current Activity. A paused host (permission dialog, in-app review, multi-window) pauses the map
+  but leaves it started; a stopped host stops it. Detach → `onPause` + `onStop`. Never `onCreate`
+  again.
+- Each resume of the host re-applies the props, so `showsUserLocation` picks up a location
+  permission granted in a dialog over the map.
+- Only `onLowMemory` reaches the maps, as MapView asks. Trim levels don't: `TRIM_MEMORY_UI_HIDDEN`
+  comes every time the user leaves the app, and flushing the caches then reloads the tiles.
 - When the view is dropped → `onDestroy`, and all marker and icon references are cleared.
 
 A memory regression test pushes and pops a map screen with 300 markers in a loop and

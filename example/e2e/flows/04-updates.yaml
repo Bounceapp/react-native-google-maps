@@ -10,6 +10,9 @@ name: Marker and polyline updates apply without losing markers
 - tapOn:
     id: route
 - assertVisible: "Hide route"
+# The route runs through the first stores, so this updates its points.
+- tapOn:
+    id: shuffle
 - tapOn:
     id: route
 - assertVisible:

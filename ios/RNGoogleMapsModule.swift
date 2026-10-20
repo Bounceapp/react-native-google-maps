@@ -24,26 +24,28 @@ public class RNGoogleMapsModule: Module {
 
       OnViewDidUpdateProps { (view: RNGoogleMapsView) in view.onPropsUpdated() }
 
+      // The view functions run on the main queue, which the compiler can't see through
+      // runOnQueue, so each one states it with assumeIsolated (as Expo does for props).
       AsyncFunction("applyMarkers") { (view: RNGoogleMapsView, diff: MarkerDiffRecord) in
-        view.applyMarkers(diff)
+        MainActor.assumeIsolated { view.applyMarkers(diff) }
       }.runOnQueue(.main)
       AsyncFunction("applyPolylines") { (view: RNGoogleMapsView, diff: PolylineDiffRecord) in
-        view.applyPolylines(diff)
+        MainActor.assumeIsolated { view.applyPolylines(diff) }
       }.runOnQueue(.main)
       AsyncFunction("applyPolygons") { (view: RNGoogleMapsView, diff: PolygonDiffRecord) in
-        view.applyPolygons(diff)
+        MainActor.assumeIsolated { view.applyPolygons(diff) }
       }.runOnQueue(.main)
       AsyncFunction("applyCircles") { (view: RNGoogleMapsView, diff: CircleDiffRecord) in
-        view.applyCircles(diff)
+        MainActor.assumeIsolated { view.applyCircles(diff) }
       }.runOnQueue(.main)
       AsyncFunction("animateCamera") { (view: RNGoogleMapsView, camera: CameraRecord, duration: Double, promise: Promise) in
-        view.animateCamera(camera, duration: duration, promise: promise)
+        MainActor.assumeIsolated { view.animateCamera(camera, duration: duration, promise: promise) }
       }.runOnQueue(.main)
       AsyncFunction("getCamera") { (view: RNGoogleMapsView) in
-        try view.getCamera()
+        try MainActor.assumeIsolated { try view.getCamera() }.dictionary
       }.runOnQueue(.main)
       AsyncFunction("getBounds") { (view: RNGoogleMapsView) in
-        try view.getBounds()
+        try MainActor.assumeIsolated { try view.getBounds() }.dictionary
       }.runOnQueue(.main)
     }
   }

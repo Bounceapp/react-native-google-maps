@@ -111,9 +111,15 @@ every re-attach, leaking a ~4 MB renderer each time. The rules here:
 - The `MapView` is created **once per RN view**, lazily on the first props update. That is
   when `mapId`, `liteMode` and `initialCamera` are known, because `GoogleMapOptions` only
   accepts them at construction.
-- Attach to window → `onStart` + `onResume`. Detach → `onPause` + `onStop`. Never
-  `onCreate` again.
-- App background/foreground is forwarded to attached maps.
+- An attached map follows its host: the lifecycle of the window it is in (the Activity, or a
+  dialog with an owner, like an RN `<Modal>`), read with `findViewTreeLifecycleOwner`, else the
+  current Activity. A paused host (permission dialog, in-app review, multi-window) pauses the map
+  but leaves it started; a stopped host stops it. Detach → `onPause` + `onStop`. Never `onCreate`
+  again.
+- Each resume of the host re-applies the props, so `showsUserLocation` picks up a location
+  permission granted in a dialog over the map.
+- Only `onLowMemory` reaches the maps, as MapView asks. Trim levels don't: `TRIM_MEMORY_UI_HIDDEN`
+  comes every time the user leaves the app, and flushing the caches then reloads the tiles.
 - When the view is dropped → `onDestroy`, and all marker and icon references are cleared.
 
 A memory regression test pushes and pops a map screen with 300 markers in a loop and

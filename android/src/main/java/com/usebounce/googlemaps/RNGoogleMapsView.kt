@@ -4,8 +4,13 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Process
 import android.view.MotionEvent
+import androidx.annotation.MainThread
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.GoogleMapOptions
@@ -106,15 +111,29 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     remove = { it.remove() },
   )
 
+  /** What hosts this view (see [observeHost]). Null while detached, or when nothing reports one. */
+  private var host: Lifecycle? = null
+  private var replayingHost = false
+  private val hostObserver = LifecycleEventObserver { _, event ->
+    if (replayingHost) return@LifecycleEventObserver
+    lifecycle.setHost(hostState(event.targetState))
+    // Not the end of the map: under react-native-screens the host is a Fragment's view lifecycle,
+    // which ends on every push while React Native keeps the view. The map is destroyed only when
+    // the view is dropped; on its next attach it follows the new owner.
+    if (event == Lifecycle.Event.ON_DESTROY) stopObservingHost()
+    // Location permission is usually granted in a dialog over the map, which pauses the host.
+    if (event == Lifecycle.Event.ON_RESUME) map?.let(::applyProps)
+  }
+
   init {
-    liveViews.add(this)
-    lifecycle.setForeground(isAppInForeground)
+    MapRegistry.add(this)
   }
 
   // region Lifecycle
 
   /** Creates the map on the first props batch, when the construction-only options are known. */
   fun onPropsUpdated() {
+    if (lifecycle.state == MapLifecycle.State.DESTROYED) return
     if (mapView == null) {
       createMap()
     } else {
@@ -212,6 +231,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
+    observeHost()
     lifecycle.setAttached(true)
   }
 
@@ -219,17 +239,52 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     super.onDetachedFromWindow()
     // React Native detaches and re-attaches views synchronously when it reparents them. Wait a
     // main-loop turn so those moves don't pause and resume the renderer.
-    post { if (!isAttachedToWindow) lifecycle.setAttached(false) }
+    post {
+      if (!isAttachedToWindow) {
+        lifecycle.setAttached(false)
+        stopObservingHost()
+      }
+    }
   }
 
-  fun setForeground(foreground: Boolean) = lifecycle.setForeground(foreground)
+  /**
+   * Follows the lifecycle of the window this view is in: the Activity, or a dialog (an RN `<Modal>`)
+   * when it has an owner, else the current Activity. With neither, the host counts as resumed.
+   * The map then pauses with the host and stops only when the host stops, as MapView expects.
+   */
+  private fun observeHost() {
+    val next = (findViewTreeLifecycleOwner() ?: appContext.currentActivity as? LifecycleOwner)?.lifecycle
+    if (next === host) return
+    stopObservingHost()
+    host = next
+    if (next != null) {
+      // addObserver replays every step up to the host's state (created, started, resumed). An
+      // attached map would follow them down and back up, so skip them and jump to the state.
+      replayingHost = true
+      next.addObserver(hostObserver)
+      replayingHost = false
+    }
+    lifecycle.setHost(next?.currentState?.let(::hostState) ?: MapLifecycle.State.RESUMED)
+  }
+
+  private fun hostState(state: Lifecycle.State) = when (state) {
+    Lifecycle.State.RESUMED -> MapLifecycle.State.RESUMED
+    Lifecycle.State.STARTED -> MapLifecycle.State.STARTED
+    else -> MapLifecycle.State.CREATED
+  }
+
+  private fun stopObservingHost() {
+    host?.removeObserver(hostObserver)
+    host = null
+  }
 
   fun onLowMemory() {
     mapView?.onLowMemory()
   }
 
   fun destroy() {
-    liveViews.remove(this)
+    MapRegistry.remove(this)
+    stopObservingHost()
     markers.clear()
     polylines.clear()
     polygons.clear()
@@ -302,7 +357,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   private fun hasLocationPermission(): Boolean =
     listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).any {
-      context.checkPermission(it, Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED
+      ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
 
   // endregion
@@ -502,12 +557,18 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private fun requireMap(): GoogleMap = map ?: throw MapNotReadyException()
 
   private fun px(dp: Double): Int = (dp * density).toInt()
+}
 
-  companion object {
-    /** Views that receive app foreground/background and low-memory events from the module. */
-    val liveViews: MutableSet<RNGoogleMapsView> = Collections.newSetFromMap(WeakHashMap())
-    var isAppInForeground = true
-  }
+/** The live map views, so the module can pass on low-memory events. */
+@MainThread
+internal object MapRegistry {
+  private val views: MutableSet<RNGoogleMapsView> = Collections.newSetFromMap(WeakHashMap())
+
+  fun add(view: RNGoogleMapsView) = views.add(view)
+
+  fun remove(view: RNGoogleMapsView) = views.remove(view)
+
+  fun onLowMemory() = views.toList().forEach { it.onLowMemory() }
 }
 
 /** JS waits for onMapReady before calling view functions, so this only fires if a consumer bypasses it. */

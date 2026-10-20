@@ -167,5 +167,12 @@ function flatten(coordinates: LatLng[]): number[] {
 
 function toArgb(color: string | undefined, fallback: number): number {
   const processed = color == null ? null : processColor(color);
-  return typeof processed === 'number' ? processed : fallback;
+  if (typeof processed === 'number') return processed;
+  // An unknown colour name, or a PlatformColor / DynamicColorIOS, which come back as objects.
+  if (__DEV__ && color != null) {
+    console.warn(
+      `react-native-google-maps: can't use the colour ${JSON.stringify(color)} for a shape, so it gets the default. Use a CSS colour string.`
+    );
+  }
+  return fallback;
 }

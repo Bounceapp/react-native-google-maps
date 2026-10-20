@@ -41,7 +41,7 @@ class RNGoogleMapsModule : Module() {
       Prop("mapId") { view: RNGoogleMapsView, value: String? -> view.mapId = value }
       Prop("liteMode") { view: RNGoogleMapsView, value: Boolean? -> view.liteMode = value ?: false }
       Prop("mapStyle") { view: RNGoogleMapsView, value: String? -> view.mapStyle = value }
-      Prop("mapType") { view: RNGoogleMapsView, value: String? -> view.mapType = value }
+      Prop("mapType") { view: RNGoogleMapsView, value: MapType? -> view.mapType = value ?: MapType.NORMAL }
       Prop("padding") { view: RNGoogleMapsView, value: InsetsRecord? -> view.padding = value }
       Prop("minZoom") { view: RNGoogleMapsView, value: Double? -> view.minZoom = value }
       Prop("maxZoom") { view: RNGoogleMapsView, value: Double? -> view.maxZoom = value }

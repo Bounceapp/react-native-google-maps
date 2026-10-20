@@ -12,6 +12,7 @@ import type { LayoutChangeEvent, NativeSyntheticEvent, ViewProps } from 'react-n
 
 import { Differ, isEmptyDiff } from './internal/diff';
 import { fitBounds } from './internal/fitBounds';
+import { warnIfUnknownMapType } from './internal/mapType';
 import { Ready } from './internal/ready';
 import {
   toWireCircle,
@@ -189,6 +190,8 @@ export function GoogleMap({
     }),
     []
   );
+
+  useEffect(() => warnIfUnknownMapType(props.mapType), [props.mapType]);
 
   const mapStyleJson = useMemo(() => (mapStyle ? JSON.stringify(mapStyle) : undefined), [mapStyle]);
 

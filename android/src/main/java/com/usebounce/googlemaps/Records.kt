@@ -2,12 +2,26 @@ package com.usebounce.googlemaps
 
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import expo.modules.kotlin.records.Required
+import expo.modules.kotlin.types.Enumerable
 import expo.modules.kotlin.types.OptimizedRecord
+
+// Defaults live in src/internal/wire.ts, which always sends every field. The initialisers here only
+// let Expo build a record before filling it in. Fields without a sensible default are @Required,
+// so a missing one fails the call instead of putting a marker at 0,0.
+
+/** An unknown value fails the prop with a conversion error instead of showing a normal map. */
+enum class MapType(val value: String) : Enumerable {
+  NORMAL("normal"),
+  SATELLITE("satellite"),
+  HYBRID("hybrid"),
+  TERRAIN("terrain"),
+}
 
 @OptimizedRecord
 class LatLngRecord : Record {
-  @Field var latitude: Double = 0.0
-  @Field var longitude: Double = 0.0
+  @Field @Required var latitude: Double = 0.0
+  @Field @Required var longitude: Double = 0.0
 }
 
 /** Every field is optional so the same record serves `initialCamera` and partial `animateCamera` calls. */
@@ -37,9 +51,9 @@ class IconRecord : Record {
 
 @OptimizedRecord
 class MarkerRecord : Record {
-  @Field var id: String = ""
-  @Field var latitude: Double = 0.0
-  @Field var longitude: Double = 0.0
+  @Field @Required var id: String = ""
+  @Field @Required var latitude: Double = 0.0
+  @Field @Required var longitude: Double = 0.0
   @Field var icon: IconRecord? = null
   @Field var anchorX: Double = 0.5
   @Field var anchorY: Double = 1.0
@@ -55,9 +69,9 @@ class MarkerRecord : Record {
 
 @OptimizedRecord
 class PolylineRecord : Record {
-  @Field var id: String = ""
+  @Field @Required var id: String = ""
   /** Flat `[lat0, lng0, lat1, lng1, …]`. */
-  @Field var coordinates: DoubleArray = DoubleArray(0)
+  @Field @Required var coordinates: DoubleArray = DoubleArray(0)
   /** ARGB. Doubles because JS numbers above 2^31 don't fit an Int. */
   @Field var color: Double = 0.0
   @Field var width: Double = 4.0
@@ -68,9 +82,9 @@ class PolylineRecord : Record {
 
 @OptimizedRecord
 class PolygonRecord : Record {
-  @Field var id: String = ""
+  @Field @Required var id: String = ""
   /** Flat `[lat0, lng0, lat1, lng1, …]`. */
-  @Field var coordinates: DoubleArray = DoubleArray(0)
+  @Field @Required var coordinates: DoubleArray = DoubleArray(0)
   /** Each flat like [coordinates]. */
   @Field var holes: List<DoubleArray> = emptyList()
   /** ARGB, as Doubles like [PolylineRecord.color]. */
@@ -83,11 +97,11 @@ class PolygonRecord : Record {
 
 @OptimizedRecord
 class CircleRecord : Record {
-  @Field var id: String = ""
-  @Field var latitude: Double = 0.0
-  @Field var longitude: Double = 0.0
+  @Field @Required var id: String = ""
+  @Field @Required var latitude: Double = 0.0
+  @Field @Required var longitude: Double = 0.0
   /** Metres. */
-  @Field var radius: Double = 0.0
+  @Field @Required var radius: Double = 0.0
   @Field var fillColor: Double = 0.0
   @Field var strokeColor: Double = 0.0
   @Field var strokeWidth: Double = 1.0

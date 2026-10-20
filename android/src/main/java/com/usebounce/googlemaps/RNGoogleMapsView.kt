@@ -43,7 +43,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   var mapId: String? = null
   var liteMode = false
   var mapStyle: String? = null
-  var mapType: String? = null
+  var mapType = MapType.NORMAL
   var padding: InsetsRecord? = null
   var minZoom: Double? = null
   var maxZoom: Double? = null
@@ -264,10 +264,10 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val next = AppliedProps(
       mapStyle = mapStyle,
       mapType = when (mapType) {
-        "satellite" -> GoogleMap.MAP_TYPE_SATELLITE
-        "hybrid" -> GoogleMap.MAP_TYPE_HYBRID
-        "terrain" -> GoogleMap.MAP_TYPE_TERRAIN
-        else -> GoogleMap.MAP_TYPE_NORMAL
+        MapType.NORMAL -> GoogleMap.MAP_TYPE_NORMAL
+        MapType.SATELLITE -> GoogleMap.MAP_TYPE_SATELLITE
+        MapType.HYBRID -> GoogleMap.MAP_TYPE_HYBRID
+        MapType.TERRAIN -> GoogleMap.MAP_TYPE_TERRAIN
       },
       padding = padding?.let { listOf(px(it.left), px(it.top), px(it.right), px(it.bottom)) } ?: listOf(0, 0, 0, 0),
       minZoom = minZoom,

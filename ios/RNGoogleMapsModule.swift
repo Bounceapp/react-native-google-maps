@@ -12,7 +12,7 @@ public class RNGoogleMapsModule: Module {
       Prop("initialCamera") { (view: RNGoogleMapsView, value: CameraRecord?) in view.initialCamera = value }
       Prop("mapId") { (view: RNGoogleMapsView, value: String?) in view.mapId = value }
       Prop("mapStyle") { (view: RNGoogleMapsView, value: String?) in view.mapStyle = value }
-      Prop("mapType") { (view: RNGoogleMapsView, value: String?) in view.mapType = value }
+      Prop("mapType") { (view: RNGoogleMapsView, value: MapType?) in view.mapType = value ?? .normal }
       Prop("padding") { (view: RNGoogleMapsView, value: InsetsRecord?) in view.padding = value }
       Prop("minZoom") { (view: RNGoogleMapsView, value: Double?) in view.minZoom = value }
       Prop("maxZoom") { (view: RNGoogleMapsView, value: Double?) in view.maxZoom = value }

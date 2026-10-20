@@ -55,7 +55,10 @@ hierarchy that gets snapshotted to a bitmap and kept in sync, and that is the ma
 it is slow with hundreds of pins. Here markers are plain objects:
 
 - JS keeps the previous list, diffs it by `id` (shallow field compare) and sends **only
-  upserts and removes** to native in one call.
+  upserts and removes** to native in one call. Items are immutable, like React state: an object
+  seen before isn't converted again, so an edit in place goes unnoticed (dev builds warn).
+- If native rejects a call (one bad item fails the whole batch), JS no longer knows what native
+  holds, so the next change of that list re-sends every item and repeats the failed removes.
 - Native keeps `id → SDK marker`. It updates only the fields that changed and caches one
   bitmap per icon key, so 300 pins with three icon variants mean three decoded bitmaps.
 - Tapping a marker sends back only its `id`. The SDK's default info window and

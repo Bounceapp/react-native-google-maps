@@ -158,6 +158,15 @@ describe('GoogleMap (native)', () => {
     expect(mockNative.props.mapType).toBe('satellite');
   });
 
+  it('warns in development about an unknown mapType', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { rerender } = await render(<GoogleMap initialCamera={CAMERA} mapType="satellite" />);
+    expect(warn).not.toHaveBeenCalled();
+    await rerender(<GoogleMap initialCamera={CAMERA} mapType={'satelite' as never} />);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('unknown mapType "satelite"'));
+    warn.mockRestore();
+  });
+
   it('still becomes ready when strict mode re-runs the effects', async () => {
     const ref = createRef<GoogleMapRef>();
     await render(

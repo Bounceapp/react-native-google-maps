@@ -55,7 +55,10 @@ bench/                  separate Expo app for measurements; links react-native-m
 
 **Keeping the wire format in sync:** a field added to a marker or shape must be added in
 `src/types.ts`, `src/internal/wire.ts`, `android/.../Records.kt`, `ios/Records.swift`, the
-create/update code on both native views and `webLayers.ts`, plus tests.
+create/update code on both native views and `webLayers.ts`, plus tests. Its default goes in
+`wire.ts` only (it always sends every field); the native initialisers are placeholders. Fields
+with no sensible default (ids, positions) are `@Required` / `.required` on both platforms.
+`src/__tests__/records.test.ts` fails if the names or the required fields drift.
 
 ## Commands
 

@@ -7,7 +7,7 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
   var initialCamera: CameraRecord?
   var mapId: String?
   var mapStyle: String?
-  var mapType: String?
+  var mapType = MapType.normal
   var padding: InsetsRecord?
   var minZoom: Double?
   var maxZoom: Double?
@@ -169,12 +169,12 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
     mapView.settings.tiltGestures = tiltEnabled
   }
 
-  private func mapViewType(_ name: String?) -> GMSMapViewType {
-    switch name {
-    case "satellite": .satellite
-    case "hybrid": .hybrid
-    case "terrain": .terrain
-    default: .normal
+  private func mapViewType(_ type: MapType) -> GMSMapViewType {
+    switch type {
+    case .normal: .normal
+    case .satellite: .satellite
+    case .hybrid: .hybrid
+    case .terrain: .terrain
     }
   }
 

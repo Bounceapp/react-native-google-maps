@@ -1,8 +1,20 @@
 import ExpoModulesCore
 
+// Defaults live in src/internal/wire.ts, which always sends every field. The initialisers here only
+// let Expo build a record before filling it in. Fields without a sensible default are required, so
+// a missing one fails the call instead of putting a marker at 0,0.
+
+/// An unknown value fails the prop with a conversion error instead of showing a normal map.
+enum MapType: String, Enumerable {
+  case normal
+  case satellite
+  case hybrid
+  case terrain
+}
+
 struct LatLngRecord: Record {
-  @Field var latitude: Double = 0
-  @Field var longitude: Double = 0
+  @Field(.required) var latitude: Double = 0
+  @Field(.required) var longitude: Double = 0
 }
 
 /// Every field is optional so the same record serves `initialCamera` and partial `animateCamera` calls.
@@ -30,9 +42,9 @@ struct IconRecord: Record {
 }
 
 struct MarkerRecord: Record {
-  @Field var id: String = ""
-  @Field var latitude: Double = 0
-  @Field var longitude: Double = 0
+  @Field(.required) var id: String = ""
+  @Field(.required) var latitude: Double = 0
+  @Field(.required) var longitude: Double = 0
   @Field var icon: IconRecord?
   @Field var anchorX: Double = 0.5
   @Field var anchorY: Double = 1
@@ -47,9 +59,9 @@ struct MarkerRecord: Record {
 }
 
 struct PolylineRecord: Record {
-  @Field var id: String = ""
+  @Field(.required) var id: String = ""
   /// Flat `[lat0, lng0, lat1, lng1, …]`.
-  @Field var coordinates: [Double] = []
+  @Field(.required) var coordinates: [Double] = []
   /// ARGB, as produced by `processColor`.
   @Field var color: Double = 0
   @Field var width: Double = 4
@@ -59,9 +71,9 @@ struct PolylineRecord: Record {
 }
 
 struct PolygonRecord: Record {
-  @Field var id: String = ""
+  @Field(.required) var id: String = ""
   /// Flat `[lat0, lng0, lat1, lng1, …]`.
-  @Field var coordinates: [Double] = []
+  @Field(.required) var coordinates: [Double] = []
   /// Each flat like `coordinates`.
   @Field var holes: [[Double]] = []
   /// ARGB, as produced by `processColor`.
@@ -73,11 +85,11 @@ struct PolygonRecord: Record {
 }
 
 struct CircleRecord: Record {
-  @Field var id: String = ""
-  @Field var latitude: Double = 0
-  @Field var longitude: Double = 0
+  @Field(.required) var id: String = ""
+  @Field(.required) var latitude: Double = 0
+  @Field(.required) var longitude: Double = 0
   /// Metres.
-  @Field var radius: Double = 0
+  @Field(.required) var radius: Double = 0
   @Field var fillColor: Double = 0
   @Field var strokeColor: Double = 0
   @Field var strokeWidth: Double = 1

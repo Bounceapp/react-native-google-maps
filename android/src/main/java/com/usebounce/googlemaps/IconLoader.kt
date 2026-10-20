@@ -4,7 +4,6 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.util.Base64
 import android.util.Log
 import android.util.LruCache
@@ -79,9 +78,11 @@ internal object IconLoader {
   }
 
   private suspend fun fetch(context: Context, icon: IconRecord, density: Float): Icon? = try {
-    val remote = icon.uri.startsWith("http://") || icon.uri.startsWith("https://")
-    val decoded = withContext(if (remote) network else Dispatchers.IO) { decode(context, icon) }
-    val bitmap = decoded?.let { withContext(Dispatchers.Default) { scale(it, icon, density) } }
+    val source = iconSource(icon.uri)
+    val decoded = withContext(if (source is IconSource.Remote) network else Dispatchers.IO) {
+      decode(context, source, icon, density)
+    }
+    val bitmap = decoded?.let { (raw, size) -> withContext(Dispatchers.Default) { scale(raw, size) } }
     // BitmapDescriptorFactory needs the Maps SDK initialised, which it is: loads only start once a
     // map is ready.
     bitmap?.let { Icon(BitmapDescriptorFactory.fromBitmap(it), it.width, it.height, it.allocationByteCount) }
@@ -93,37 +94,48 @@ internal object IconLoader {
     null
   }
 
-  private fun decode(context: Context, icon: IconRecord): Bitmap? {
-    val uri = icon.uri
-    return when {
-      uri.startsWith("http://") || uri.startsWith("https://") -> {
+  /**
+   * Decodes in two passes: the image's size first, then the pixels, subsampled to the smallest
+   * power-of-two reduction that still covers the icon's size. A large image never sits in memory
+   * at full size. Returns the bitmap and the exact pixel size to scale it to.
+   */
+  private fun decode(context: Context, source: IconSource, icon: IconRecord, density: Float): Pair<Bitmap, Pair<Int, Int>>? {
+    val decode: (BitmapFactory.Options) -> Bitmap? = when (source) {
+      is IconSource.Remote -> {
         // Without timeouts a stalled server would hold a loader thread, and every marker waiting
-        // on this icon stays hidden, for good.
-        val connection = URL(uri).openConnection().apply {
+        // on this icon stays hidden, for good. Icons are small: read once, decode twice.
+        val connection = URL(source.url).openConnection().apply {
           connectTimeout = TIMEOUT_MS
           readTimeout = TIMEOUT_MS
         }
-        connection.getInputStream().use(BitmapFactory::decodeStream)
+        val bytes = connection.getInputStream().use { it.readBytes() }
+        ({ options -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) })
       }
-      uri.startsWith("file://") -> BitmapFactory.decodeFile(Uri.parse(uri).path)
-      uri.startsWith("/") -> BitmapFactory.decodeFile(uri)
-      uri.startsWith("data:") -> {
-        val bytes = Base64.decode(uri.substringAfter(","), Base64.DEFAULT)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+      is IconSource.File -> ({ options -> BitmapFactory.decodeFile(source.path, options) })
+      is IconSource.Data -> {
+        val bytes = Base64.decode(source.base64, Base64.DEFAULT)
+        ({ options -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) })
       }
-      // Release builds bundle require()d images as resources named after their path.
-      else -> {
+      is IconSource.Resource -> {
         val resources = context.resources
-        val id = resources.getIdentifier(uri, "drawable", context.packageName)
-          .takeIf { it != 0 } ?: resources.getIdentifier(uri, "raw", context.packageName)
-        if (id == 0) null
-        else BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply { inScaled = false })
+        val id = resources.getIdentifier(source.name, "drawable", context.packageName)
+          .takeIf { it != 0 } ?: resources.getIdentifier(source.name, "raw", context.packageName)
+        if (id == 0) return null
+        ({ options -> BitmapFactory.decodeResource(resources, id, options.apply { inScaled = false }) })
       }
     }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    decode(bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val size = iconPixelSize(bounds.outWidth, bounds.outHeight, icon.width, icon.height, icon.scale, density)
+    val options = BitmapFactory.Options().apply {
+      inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, size.first, size.second)
+    }
+    return decode(options)?.let { it to size }
   }
 
-  private fun scale(bitmap: Bitmap, icon: IconRecord, density: Float): Bitmap {
-    val (width, height) = iconPixelSize(bitmap.width, bitmap.height, icon.width, icon.height, icon.scale, density)
+  private fun scale(bitmap: Bitmap, size: Pair<Int, Int>): Bitmap {
+    val (width, height) = size
     if (width == bitmap.width && height == bitmap.height) return bitmap
     return Bitmap.createScaledBitmap(bitmap, width, height, true).also {
       if (it !== bitmap) bitmap.recycle()

@@ -41,7 +41,12 @@ export type Anchor = { x: number; y: number };
 export type MarkerData = {
   id: string;
   coordinate: LatLng;
-  /** Defaults to the SDK's standard pin. */
+  /**
+   * Defaults to the SDK's standard pin. A new marker stays hidden until its icon has loaded; when
+   * the icon changes, the old one shows until the new one is ready. An icon that can't be loaded
+   * leaves the marker hidden (or on its previous icon), never on the default pin. On Android, an
+   * icon without `iconSize` is kept to 256 dp on its longest side.
+   */
   icon?: ImageSourcePropType;
   /** Icon size in dp/pt. Defaults to the image's intrinsic size. */
   iconSize?: { width: number; height: number };

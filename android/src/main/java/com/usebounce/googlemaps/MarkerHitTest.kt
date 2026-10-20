@@ -32,6 +32,13 @@ internal data class HitBox(
 }
 
 /**
+ * The marker a tap belongs to: the topmost [hit], else the SDK's choice if it is tappable. Null means
+ * the map: the SDK has no untappable markers, so a tap it gives to one has to fall through here.
+ */
+internal fun tapTarget(hit: String?, sdkChoice: String?, isTappable: (String) -> Boolean): String? =
+  hit ?: sdkChoice?.takeIf(isTappable)
+
+/**
  * The Maps SDKs ignore zIndex when deciding which of several overlapping markers receives a tap,
  * so a focused pin drawn on top can lose the tap to a neighbour underneath. Returns the id of the
  * topmost box containing (x, y), or null if none does; on equal zIndex the SDK's own choice wins.

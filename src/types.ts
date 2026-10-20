@@ -51,7 +51,10 @@ export type MarkerData = {
   opacity?: number;
   /** Degrees clockwise. */
   rotation?: number;
-  /** Lie flat against the map so it rotates and tilts with it. */
+  /**
+   * Lie flat against the map so it rotates and tilts with it. Taps on it are hit-tested as if the
+   * map weren't tilted, so on a tilted map its tap area is approximate.
+   */
   flat?: boolean;
   /** When false, taps fall through to whatever is underneath. Defaults to true. */
   tappable?: boolean;

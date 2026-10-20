@@ -132,7 +132,8 @@ So on a marker tap the views pick the marker themselves: the topmost (zIndex) ta
 whose icon, anchored and rotated as drawn, contains the finger; on a tie, the SDK's choice. iOS
 already skips untappable markers (`isTappable`); Android's SDK has no such setting, so a tap the
 SDK gives to an untappable marker goes to a tappable one underneath, or else to `onPress` with the
-touched coordinate.
+touched coordinate. Flat markers turn with the map's bearing; tilt is ignored, so on a tilted map a
+flat marker's tap area is approximate.
 
 ## Platform notes
 

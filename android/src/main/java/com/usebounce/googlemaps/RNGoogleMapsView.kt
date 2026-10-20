@@ -194,8 +194,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
    * markers, so pick ourselves: the topmost tappable marker under the finger.
    */
   private fun markerAtTouch(map: GoogleMap, sdkChoice: String?): String? {
-    val fallback = sdkChoice?.takeIf { markers.data(it)?.tappable != false }
-    if (touchX.isNaN()) return fallback
+    val tappable = { id: String -> markers.data(id)?.tappable != false }
+    if (touchX.isNaN()) return tapTarget(hit = null, sdkChoice, tappable)
     val projection = map.projection
     val bearing = map.cameraPosition.bearing
     val boxes = markers.entries().mapNotNull { (data, marker) ->
@@ -216,7 +216,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       )
     }
     // Nothing of ours under the finger: the SDK hit-tests a slightly larger area than the icon.
-    return topmostHit(boxes, touchX, touchY, sdkChoice) ?: fallback
+    return tapTarget(topmostHit(boxes, touchX, touchY, sdkChoice), sdkChoice, tappable)
   }
 
   private fun touchCoordinate(map: GoogleMap): LatLng? =

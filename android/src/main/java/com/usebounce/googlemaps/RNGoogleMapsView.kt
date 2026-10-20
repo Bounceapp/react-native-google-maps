@@ -358,8 +358,16 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
         marker.setIcon(null)
         marker.isVisible = true
       } else {
-        // Keep showing the previous icon until the new one is ready.
-        IconLoader.cached(nextIcon)?.let(marker::setIcon) ?: loadIcon(marker, next.id, nextIcon)
+        val cached = IconLoader.cached(nextIcon)
+        if (cached != null) {
+          marker.setIcon(cached)
+          // It may still be hidden, waiting for an icon that never came: the load sees it's out of
+          // date and leaves the marker alone.
+          marker.isVisible = true
+        } else {
+          // Keep showing the previous icon until the new one is ready.
+          loadIcon(marker, next.id, nextIcon)
+        }
       }
     }
   }

@@ -91,6 +91,33 @@ describe('GoogleMap (native)', () => {
     expect(mockNative.applyMarkers.mock.calls[1][0]).toEqual({ upserts: [], removes: ['a'] });
   });
 
+  it('re-sends everything after native rejects a diff, removals included', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { rerender } = await render(
+      <GoogleMap initialCamera={CAMERA} markers={[marker('a'), marker('b'), marker('c')]} />
+    );
+    await fire('onMapReady');
+    mockNative.applyMarkers.mockClear();
+
+    // E.g. untyped JS put a string where a number goes: Expo rejects the whole batch.
+    mockNative.applyMarkers.mockRejectedValueOnce(new Error('Cannot convert'));
+    await act(async () => {
+      await rerender(<GoogleMap initialCamera={CAMERA} markers={[marker('a', 5), marker('b')]} />);
+    });
+    expect(warn).toHaveBeenCalledWith('react-native-google-maps:', expect.any(Error));
+
+    await rerender(<GoogleMap initialCamera={CAMERA} markers={[marker('a', 6), marker('b')]} />);
+    expect(mockNative.applyMarkers).toHaveBeenCalledTimes(2);
+    expect(mockNative.applyMarkers.mock.calls[1][0]).toMatchObject({
+      upserts: [
+        { id: 'a', latitude: 6 },
+        { id: 'b', latitude: 1 },
+      ],
+      removes: ['c'],
+    });
+    warn.mockRestore();
+  });
+
   it('diffs polygons and circles like markers', async () => {
     const area = (fillColor: string) => ({
       id: 'area',

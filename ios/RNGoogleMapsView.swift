@@ -412,8 +412,9 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
       let rotation = marker.rotation - (marker.isFlat ? mapView.camera.bearing : 0)
       guard markerContains(point, anchorPoint: anchor, size: size, groundAnchor: marker.groundAnchor, rotation: rotation)
       else { return }
-      // On equal zIndex the SDK's own choice wins.
-      if best == nil || marker.zIndex > best!.zIndex || (marker.zIndex == best!.zIndex && marker === sdkChoice) {
+      // On equal zIndex the SDK's own choice wins, else the most recently added marker (forEach
+      // goes oldest first).
+      if best == nil || marker.zIndex > best!.zIndex || (marker.zIndex == best!.zIndex && best !== sdkChoice) {
         best = marker
       }
     }

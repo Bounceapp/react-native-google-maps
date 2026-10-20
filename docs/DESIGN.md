@@ -129,7 +129,8 @@ the iOS SDK 11.2.0, with our resolution switched off: the flow fails on both. Si
 creation order, but the focus case is the one Bounce has.
 
 So on a marker tap the views pick the marker themselves: the topmost (zIndex) tappable marker
-whose icon, anchored and rotated as drawn, contains the finger; on a tie, the SDK's choice. iOS
+whose icon, anchored and rotated as drawn, contains the finger; on a tie, the SDK's choice, else
+the most recently added marker. iOS
 already skips untappable markers (`isTappable`); Android's SDK has no such setting, so a tap the
 SDK gives to an untappable marker goes to a tappable one underneath, or else to `onPress` with the
 touched coordinate.

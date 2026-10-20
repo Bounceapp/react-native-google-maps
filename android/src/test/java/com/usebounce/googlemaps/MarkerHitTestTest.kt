@@ -22,10 +22,16 @@ class MarkerHitTestTest {
     assertEquals("a", topmostHit(boxes, 25f, 25f, sdkChoice = "a"))
   }
 
-  @Test fun `an SDK choice that isn't a candidate doesn't win a tie`() {
-    // E.g. the SDK picked an untappable marker, which has no box.
-    val boxes = sequenceOf(box("a", 20f, 20f), box("b", 30f, 30f))
-    assertEquals("a", topmostHit(boxes, 25f, 25f, sdkChoice = "untappable"))
+  @Test fun `a tie without the SDK's choice goes to the most recently added marker`() {
+    // E.g. the SDK picked an untappable marker, which has no box. Boxes come oldest first.
+    val boxes = sequenceOf(box("a", 20f, 20f), box("b", 30f, 30f), box("c", 25f, 25f))
+    assertEquals("c", topmostHit(boxes, 25f, 25f, sdkChoice = "untappable"))
+    assertEquals("c", topmostHit(boxes, 25f, 25f, sdkChoice = null))
+  }
+
+  @Test fun `the SDK's choice keeps a tie whatever its place`() {
+    val boxes = sequenceOf(box("a", 20f, 20f), box("b", 30f, 30f), box("c", 25f, 25f))
+    assertEquals("a", topmostHit(boxes, 25f, 25f, sdkChoice = "a"))
   }
 
   @Test fun `ignores markers that don't contain the touch`() {

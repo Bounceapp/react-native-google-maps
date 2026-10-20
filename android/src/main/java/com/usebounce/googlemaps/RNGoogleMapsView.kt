@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import androidx.annotation.MainThread
@@ -81,6 +83,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private var touchX = Float.NaN
   private var touchY = Float.NaN
 
+  /** Set in [destroy]; the MapView itself is torn down a moment later (see there). */
+  private var dropped = false
+
   /** Work tied to this map. Cancelled in [destroy], so nothing it waits on keeps the view alive. */
   private val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -143,7 +148,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   /** Creates the map on the first props batch, when the construction-only options are known. */
   fun onPropsUpdated() {
-    if (lifecycle.state == MapLifecycle.State.DESTROYED) return
+    if (dropped) return
     if (mapView == null) {
       createMap()
     } else {
@@ -286,6 +291,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   fun destroy() {
+    if (dropped) return
+    dropped = true
     viewScope.cancel()
     MapRegistry.remove(this)
     stopObservingHost()
@@ -301,9 +308,15 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       it.clear()
     }
     map = null
-    lifecycle.destroy()
-    mapView = null
-    removeAllViews()
+    // Fabric drops views from inside a Choreographer frame callback, and MapView.onPause/onStop/
+    // onDestroy called there can leave the SDK renderer's own frame callback queued for good,
+    // holding the whole MapView (play-services-maps 20.1.0, see docs/DESIGN.md). So tear the
+    // MapView down from a plain main-thread message instead.
+    Handler(Looper.getMainLooper()).post {
+      lifecycle.destroy()
+      mapView = null
+      removeAllViews()
+    }
   }
 
   // endregion

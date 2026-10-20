@@ -120,7 +120,13 @@ every re-attach, leaking a ~4 MB renderer each time. The rules here:
   permission granted in a dialog over the map.
 - Only `onLowMemory` reaches the maps, as MapView asks. Trim levels don't: `TRIM_MEMORY_UI_HIDDEN`
   comes every time the user leaves the app, and flushing the caches then reloads the tiles.
-- When the view is dropped → `onDestroy`, and all marker and icon references are cleared.
+- When the view is dropped → `onDestroy`, and all marker and icon references are cleared. The
+  `MapView`'s `onPause`/`onStop`/`onDestroy` then run from a posted main-thread message, not
+  from the drop itself: Fabric drops views inside a `Choreographer` frame callback, and those
+  calls made there can leave the SDK renderer's own frame callback queued for good, holding the
+  whole `MapView` (play-services-maps 20.1.0; reproduced in a plain Android app, so an SDK bug).
+  In the example, about 60% of maps unmounted 200 ms after mounting stayed in memory; with the
+  posted teardown, none.
 
 A memory regression test pushes and pops a map screen with 300 markers in a loop and
 asserts the heap stays flat.

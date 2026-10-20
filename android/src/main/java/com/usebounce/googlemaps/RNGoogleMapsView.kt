@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.view.MotionEvent
+import android.view.View
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -36,6 +37,13 @@ import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.util.Collections
 import java.util.WeakHashMap
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 @SuppressLint("ViewConstructor")
 class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
@@ -68,11 +76,13 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private var mapView: MapView? = null
   private var map: GoogleMap? = null
   private val density = resources.displayMetrics.density
-  private var readySent = false
   private var applied = AppliedProps()
   private var lastMoveWasGesture = false
   private var touchX = Float.NaN
   private var touchY = Float.NaN
+
+  /** Work tied to this map. Cancelled in [destroy], so nothing it waits on keeps the view alive. */
+  private val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   private val lifecycle = MapLifecycle(object : MapLifecycle.Target {
     override fun onCreate() { mapView?.onCreate(null) }
@@ -152,11 +162,16 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     mapView = view
     addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     lifecycle.create()
-    view.getMapAsync(::onMapReady)
+    viewScope.launch {
+      setUpMap(view.awaitMap())
+      // onMapReady promises that the camera and bounds are readable and that ref commands run at
+      // once. A ready map alone doesn't give that: the projection needs the view's size too.
+      awaitLaidOut()
+      dispatchMapReady()
+    }
   }
 
-  private fun onMapReady(map: GoogleMap) {
-    if (lifecycle.state == MapLifecycle.State.DESTROYED) return
+  private fun setUpMap(map: GoogleMap) {
     this.map = map
 
     map.uiSettings.isMyLocationButtonEnabled = false
@@ -178,21 +193,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     map.setOnCameraIdleListener { onCameraIdle(cameraEvent(map)) }
 
     applyProps(map)
-    sendReadyIfLaidOut()
   }
 
-  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-    super.onSizeChanged(w, h, oldw, oldh)
-    sendReadyIfLaidOut()
-  }
-
-  /**
-   * onMapReady promises that the camera and bounds are readable and that ref commands run at
-   * once. getMapAsync alone doesn't give that: the projection needs the view's size too.
-   */
-  private fun sendReadyIfLaidOut() {
-    if (readySent || map == null || width == 0 || height == 0) return
-    readySent = true
+  private fun dispatchMapReady() {
     // The size in dp, so JS can fit bounds before its own onLayout event arrives.
     onMapReady(mapOf("width" to width / density.toDouble(), "height" to height / density.toDouble()))
   }
@@ -283,6 +286,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   fun destroy() {
+    viewScope.cancel()
     MapRegistry.remove(this)
     stopObservingHost()
     markers.clear()
@@ -557,6 +561,27 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private fun requireMap(): GoogleMap = map ?: throw MapNotReadyException()
 
   private fun px(dp: Double): Int = (dp * density).toInt()
+}
+
+private suspend fun MapView.awaitMap(): GoogleMap =
+  suspendCancellableCoroutine { continuation -> getMapAsync { continuation.resume(it) } }
+
+private suspend fun View.awaitLaidOut() {
+  if (width > 0 && height > 0) return
+  suspendCancellableCoroutine { continuation ->
+    val listener = object : View.OnLayoutChangeListener {
+      override fun onLayoutChange(
+        view: View, left: Int, top: Int, right: Int, bottom: Int,
+        oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
+      ) {
+        if (view.width == 0 || view.height == 0) return
+        view.removeOnLayoutChangeListener(this)
+        continuation.resume(Unit)
+      }
+    }
+    addOnLayoutChangeListener(listener)
+    continuation.invokeOnCancellation { removeOnLayoutChangeListener(listener) }
+  }
 }
 
 /** The live map views, so the module can pass on low-memory events. */

@@ -4,8 +4,14 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Process
 import android.view.MotionEvent
+import android.view.View
+import androidx.annotation.MainThread
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.GoogleMapOptions
@@ -28,6 +34,13 @@ import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.util.Collections
 import java.util.WeakHashMap
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 @SuppressLint("ViewConstructor")
 class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
@@ -40,7 +53,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   var mapId: String? = null
   var liteMode = false
   var mapStyle: String? = null
-  var mapType: String? = null
+  var mapType = MapType.NORMAL
   var padding: InsetsRecord? = null
   var minZoom: Double? = null
   var maxZoom: Double? = null
@@ -60,11 +73,13 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private var mapView: MapView? = null
   private var map: GoogleMap? = null
   private val density = resources.displayMetrics.density
-  private var readySent = false
   private var applied = AppliedProps()
   private var lastMoveWasGesture = false
   private var touchX = Float.NaN
   private var touchY = Float.NaN
+
+  /** Work tied to this map. Cancelled in [destroy], so nothing it waits on keeps the view alive. */
+  private val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   private val lifecycle = MapLifecycle(object : MapLifecycle.Target {
     override fun onCreate() { mapView?.onCreate(null) }
@@ -103,15 +118,29 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     remove = { it.remove() },
   )
 
+  /** What hosts this view (see [observeHost]). Null while detached, or when nothing reports one. */
+  private var host: Lifecycle? = null
+  private var replayingHost = false
+  private val hostObserver = LifecycleEventObserver { _, event ->
+    if (replayingHost) return@LifecycleEventObserver
+    lifecycle.setHost(hostState(event.targetState))
+    // Not the end of the map: under react-native-screens the host is a Fragment's view lifecycle,
+    // which ends on every push while React Native keeps the view. The map is destroyed only when
+    // the view is dropped; on its next attach it follows the new owner.
+    if (event == Lifecycle.Event.ON_DESTROY) stopObservingHost()
+    // Location permission is usually granted in a dialog over the map, which pauses the host.
+    if (event == Lifecycle.Event.ON_RESUME) map?.let(::applyProps)
+  }
+
   init {
-    liveViews.add(this)
-    lifecycle.setForeground(isAppInForeground)
+    MapRegistry.add(this)
   }
 
   // region Lifecycle
 
   /** Creates the map on the first props batch, when the construction-only options are known. */
   fun onPropsUpdated() {
+    if (lifecycle.state == MapLifecycle.State.DESTROYED) return
     if (mapView == null) {
       createMap()
     } else {
@@ -130,11 +159,16 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     mapView = view
     addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     lifecycle.create()
-    view.getMapAsync(::onMapReady)
+    viewScope.launch {
+      setUpMap(view.awaitMap())
+      // onMapReady promises that the camera and bounds are readable and that ref commands run at
+      // once. A ready map alone doesn't give that: the projection needs the view's size too.
+      awaitLaidOut()
+      dispatchMapReady()
+    }
   }
 
-  private fun onMapReady(map: GoogleMap) {
-    if (lifecycle.state == MapLifecycle.State.DESTROYED) return
+  private fun setUpMap(map: GoogleMap) {
     this.map = map
 
     map.uiSettings.isMyLocationButtonEnabled = false
@@ -156,21 +190,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     map.setOnCameraIdleListener { onCameraIdle(cameraEvent(map)) }
 
     applyProps(map)
-    sendReadyIfLaidOut()
   }
 
-  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-    super.onSizeChanged(w, h, oldw, oldh)
-    sendReadyIfLaidOut()
-  }
-
-  /**
-   * onMapReady promises that the camera and bounds are readable and that ref commands run at
-   * once. getMapAsync alone doesn't give that: the projection needs the view's size too.
-   */
-  private fun sendReadyIfLaidOut() {
-    if (readySent || map == null || width == 0 || height == 0) return
-    readySent = true
+  private fun dispatchMapReady() {
     // The size in dp, so JS can fit bounds before its own onLayout event arrives.
     onMapReady(mapOf("width" to width / density.toDouble(), "height" to height / density.toDouble()))
   }
@@ -209,6 +231,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
+    observeHost()
     lifecycle.setAttached(true)
   }
 
@@ -216,17 +239,53 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     super.onDetachedFromWindow()
     // React Native detaches and re-attaches views synchronously when it reparents them. Wait a
     // main-loop turn so those moves don't pause and resume the renderer.
-    post { if (!isAttachedToWindow) lifecycle.setAttached(false) }
+    post {
+      if (!isAttachedToWindow) {
+        lifecycle.setAttached(false)
+        stopObservingHost()
+      }
+    }
   }
 
-  fun setForeground(foreground: Boolean) = lifecycle.setForeground(foreground)
+  /**
+   * Follows the lifecycle of the window this view is in: the Activity, or a dialog (an RN `<Modal>`)
+   * when it has an owner, else the current Activity. With neither, the host counts as resumed.
+   * The map then pauses with the host and stops only when the host stops, as MapView expects.
+   */
+  private fun observeHost() {
+    val next = (findViewTreeLifecycleOwner() ?: appContext.currentActivity as? LifecycleOwner)?.lifecycle
+    if (next === host) return
+    stopObservingHost()
+    host = next
+    if (next != null) {
+      // addObserver replays every step up to the host's state (created, started, resumed). An
+      // attached map would follow them down and back up, so skip them and jump to the state.
+      replayingHost = true
+      next.addObserver(hostObserver)
+      replayingHost = false
+    }
+    lifecycle.setHost(next?.currentState?.let(::hostState) ?: MapLifecycle.State.RESUMED)
+  }
+
+  private fun hostState(state: Lifecycle.State) = when (state) {
+    Lifecycle.State.RESUMED -> MapLifecycle.State.RESUMED
+    Lifecycle.State.STARTED -> MapLifecycle.State.STARTED
+    else -> MapLifecycle.State.CREATED
+  }
+
+  private fun stopObservingHost() {
+    host?.removeObserver(hostObserver)
+    host = null
+  }
 
   fun onLowMemory() {
     mapView?.onLowMemory()
   }
 
   fun destroy() {
-    liveViews.remove(this)
+    viewScope.cancel()
+    MapRegistry.remove(this)
+    stopObservingHost()
     markers.clear()
     polylines.clear()
     polygons.clear()
@@ -261,10 +320,10 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val next = AppliedProps(
       mapStyle = mapStyle,
       mapType = when (mapType) {
-        "satellite" -> GoogleMap.MAP_TYPE_SATELLITE
-        "hybrid" -> GoogleMap.MAP_TYPE_HYBRID
-        "terrain" -> GoogleMap.MAP_TYPE_TERRAIN
-        else -> GoogleMap.MAP_TYPE_NORMAL
+        MapType.NORMAL -> GoogleMap.MAP_TYPE_NORMAL
+        MapType.SATELLITE -> GoogleMap.MAP_TYPE_SATELLITE
+        MapType.HYBRID -> GoogleMap.MAP_TYPE_HYBRID
+        MapType.TERRAIN -> GoogleMap.MAP_TYPE_TERRAIN
       },
       padding = padding?.let { listOf(px(it.left), px(it.top), px(it.right), px(it.bottom)) } ?: listOf(0, 0, 0, 0),
       minZoom = minZoom,
@@ -299,7 +358,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   private fun hasLocationPermission(): Boolean =
     listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).any {
-      context.checkPermission(it, Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED
+      ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
 
   // endregion
@@ -355,8 +414,16 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
         marker.setIcon(null)
         marker.isVisible = true
       } else {
-        // Keep showing the previous icon until the new one is ready.
-        IconLoader.cached(nextIcon)?.let(marker::setIcon) ?: loadIcon(marker, next.id, nextIcon)
+        val cached = IconLoader.cached(nextIcon)
+        if (cached != null) {
+          marker.setIcon(cached)
+          // It may still be hidden, waiting for an icon that never came: the load sees it's out of
+          // date and leaves the marker alone.
+          marker.isVisible = true
+        } else {
+          // Keep showing the previous icon until the new one is ready.
+          loadIcon(marker, next.id, nextIcon)
+        }
       }
     }
   }
@@ -492,12 +559,39 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private fun px(dp: Double): Int = px(dp, density)
 
   private fun pxF(dp: Double): Float = pxF(dp, density)
+}
 
-  companion object {
-    /** Views that receive app foreground/background and low-memory events from the module. */
-    val liveViews: MutableSet<RNGoogleMapsView> = Collections.newSetFromMap(WeakHashMap())
-    var isAppInForeground = true
+private suspend fun MapView.awaitMap(): GoogleMap =
+  suspendCancellableCoroutine { continuation -> getMapAsync { continuation.resume(it) } }
+
+private suspend fun View.awaitLaidOut() {
+  if (width > 0 && height > 0) return
+  suspendCancellableCoroutine { continuation ->
+    val listener = object : View.OnLayoutChangeListener {
+      override fun onLayoutChange(
+        view: View, left: Int, top: Int, right: Int, bottom: Int,
+        oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
+      ) {
+        if (view.width == 0 || view.height == 0) return
+        view.removeOnLayoutChangeListener(this)
+        continuation.resume(Unit)
+      }
+    }
+    addOnLayoutChangeListener(listener)
+    continuation.invokeOnCancellation { removeOnLayoutChangeListener(listener) }
   }
+}
+
+/** The live map views, so the module can pass on low-memory events. */
+@MainThread
+internal object MapRegistry {
+  private val views: MutableSet<RNGoogleMapsView> = Collections.newSetFromMap(WeakHashMap())
+
+  fun add(view: RNGoogleMapsView) = views.add(view)
+
+  fun remove(view: RNGoogleMapsView) = views.remove(view)
+
+  fun onLowMemory() = views.toList().forEach { it.onLowMemory() }
 }
 
 /** JS waits for onMapReady before calling view functions, so this only fires if a consumer bypasses it. */

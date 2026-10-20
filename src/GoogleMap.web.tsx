@@ -4,6 +4,7 @@ import { View, type LayoutChangeEvent } from 'react-native';
 
 import { Differ, isEqual } from './internal/diff';
 import { fitBounds } from './internal/fitBounds';
+import { warnIfUnknownMapType } from './internal/mapType';
 import { Ready } from './internal/ready';
 import {
   circleOptions,
@@ -204,6 +205,8 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   useLayoutEffect(syncPolylines, [polylines]);
   useLayoutEffect(syncPolygons, [polygons]);
   useLayoutEffect(syncCircles, [circles]);
+
+  useEffect(() => warnIfUnknownMapType(props.mapType), [props.mapType]);
 
   useEffect(() => {
     map.current?.setOptions(dynamicOptions(props));

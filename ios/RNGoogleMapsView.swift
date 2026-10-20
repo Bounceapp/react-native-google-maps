@@ -7,7 +7,7 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
   var initialCamera: CameraRecord?
   var mapId: String?
   var mapStyle: String?
-  var mapType: String?
+  var mapType = MapType.normal
   var padding: InsetsRecord?
   var minZoom: Double?
   var maxZoom: Double?
@@ -169,12 +169,12 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
     mapView.settings.tiltGestures = tiltEnabled
   }
 
-  private func mapViewType(_ name: String?) -> GMSMapViewType {
-    switch name {
-    case "satellite": .satellite
-    case "hybrid": .hybrid
-    case "terrain": .terrain
-    default: .normal
+  private func mapViewType(_ type: MapType) -> GMSMapViewType {
+    switch type {
+    case .normal: .normal
+    case .satellite: .satellite
+    case .hybrid: .hybrid
+    case .terrain: .terrain
     }
   }
 
@@ -233,8 +233,15 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
     }
     guard previous.icon?.key != next.icon?.key else { return }
     if let icon = next.icon {
-      // Keep showing the previous icon until the new one is ready.
-      if let image = IconLoader.shared.cached(icon) { marker.icon = image } else { loadIcon(icon, for: marker, id: next.id) }
+      if let image = IconLoader.shared.cached(icon) {
+        marker.icon = image
+        // It may still be off the map, waiting for an icon that never came: the load sees it's out
+        // of date and leaves the marker alone.
+        marker.map = mapView
+      } else {
+        // Keep showing the previous icon until the new one is ready.
+        loadIcon(icon, for: marker, id: next.id)
+      }
     } else {
       marker.icon = nil
       marker.map = mapView

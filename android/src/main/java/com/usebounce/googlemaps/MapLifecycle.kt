@@ -1,10 +1,11 @@
 package com.usebounce.googlemaps
 
 /**
- * Drives a MapView through its lifecycle from three inputs: attached to a window, app in the
- * foreground, view dropped. onCreate runs once and onDestroy runs once. Re-attaching only
- * restarts and resumes the existing map. Calling onCreate again would build a second renderer
- * and leak the first one (CVR-13531).
+ * Drives a MapView through its lifecycle from three inputs: attached to a window, the state of the
+ * host Activity, view dropped. An attached map follows the host, as MapView expects: a paused host
+ * (a dialog on top) pauses the map, a stopped host stops it. A detached map is stopped.
+ * onCreate runs once and onDestroy runs once. Re-attaching only restarts and resumes the existing
+ * map. Calling onCreate again would build a second renderer and leak the first one (CVR-13531).
  */
 class MapLifecycle(private val target: Target) {
   interface Target {
@@ -23,7 +24,7 @@ class MapLifecycle(private val target: Target) {
 
   private var created = false
   private var attached = false
-  private var foreground = true
+  private var host = State.RESUMED
 
   fun create() {
     created = true
@@ -35,8 +36,10 @@ class MapLifecycle(private val target: Target) {
     sync()
   }
 
-  fun setForeground(value: Boolean) {
-    foreground = value
+  /** The host Activity's state: [State.CREATED] (stopped), [State.STARTED] (paused) or [State.RESUMED]. */
+  fun setHost(state: State) {
+    require(state in State.CREATED..State.RESUMED) { "not a host state: $state" }
+    host = state
     sync()
   }
 
@@ -49,13 +52,7 @@ class MapLifecycle(private val target: Target) {
 
   private fun sync() {
     if (!created || state == State.DESTROYED) return
-    moveTo(
-      when {
-        attached && foreground -> State.RESUMED
-        // MapView mirrors the Activity: a backgrounded app stops its maps.
-        else -> State.CREATED
-      }
-    )
+    moveTo(if (attached) host else State.CREATED)
   }
 
   private fun moveTo(desired: State) {

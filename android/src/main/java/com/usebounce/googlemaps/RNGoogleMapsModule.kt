@@ -7,16 +7,16 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class RNGoogleMapsModule : Module() {
+  // MapView only asks for onLowMemory. Trim levels don't map to it: TRIM_MEMORY_UI_HIDDEN, for one,
+  // comes every time the user leaves the app, and flushing the map caches then makes tiles reload
+  // on return.
   private val memoryCallbacks = object : ComponentCallbacks2 {
-    override fun onTrimMemory(level: Int) {
-      @Suppress("DEPRECATION")
-      if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) RNGoogleMapsView.liveViews.toList().forEach { it.onLowMemory() }
-    }
+    override fun onTrimMemory(level: Int) = Unit
 
     override fun onConfigurationChanged(newConfig: Configuration) = Unit
 
     @Deprecated("Deprecated in Java")
-    override fun onLowMemory() = RNGoogleMapsView.liveViews.toList().forEach { it.onLowMemory() }
+    override fun onLowMemory() = MapRegistry.onLowMemory()
   }
 
   override fun definition() = ModuleDefinition {
@@ -25,15 +25,6 @@ class RNGoogleMapsModule : Module() {
     OnCreate { appContext.reactContext?.applicationContext?.registerComponentCallbacks(memoryCallbacks) }
     OnDestroy { appContext.reactContext?.applicationContext?.unregisterComponentCallbacks(memoryCallbacks) }
 
-    OnActivityEntersForeground {
-      RNGoogleMapsView.isAppInForeground = true
-      RNGoogleMapsView.liveViews.toList().forEach { it.setForeground(true) }
-    }
-    OnActivityEntersBackground {
-      RNGoogleMapsView.isAppInForeground = false
-      RNGoogleMapsView.liveViews.toList().forEach { it.setForeground(false) }
-    }
-
     View(RNGoogleMapsView::class) {
       Events("onMapReady", "onMapPress", "onMarkerPress", "onCameraMoveStart", "onCameraIdle")
 
@@ -41,7 +32,7 @@ class RNGoogleMapsModule : Module() {
       Prop("mapId") { view: RNGoogleMapsView, value: String? -> view.mapId = value }
       Prop("liteMode") { view: RNGoogleMapsView, value: Boolean? -> view.liteMode = value ?: false }
       Prop("mapStyle") { view: RNGoogleMapsView, value: String? -> view.mapStyle = value }
-      Prop("mapType") { view: RNGoogleMapsView, value: String? -> view.mapType = value }
+      Prop("mapType") { view: RNGoogleMapsView, value: MapType? -> view.mapType = value ?: MapType.NORMAL }
       Prop("padding") { view: RNGoogleMapsView, value: InsetsRecord? -> view.padding = value }
       Prop("minZoom") { view: RNGoogleMapsView, value: Double? -> view.minZoom = value }
       Prop("maxZoom") { view: RNGoogleMapsView, value: Double? -> view.maxZoom = value }

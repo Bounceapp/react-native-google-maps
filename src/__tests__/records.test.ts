@@ -71,18 +71,41 @@ const expected: Record<string, string[]> = {
   CircleDiffRecord: keys<WireDiff<unknown>>({ upserts: 0, removes: 0 }),
 };
 
+// Fields native won't go without (Kotlin `@Required`, Swift `.required`): identity and position.
+// A record missing one fails the call; every other field has its default in wire.ts.
+const required: Record<string, string[]> = {
+  LatLngRecord: ['latitude', 'longitude'],
+  MarkerRecord: ['id', 'latitude', 'longitude'],
+  PolylineRecord: ['id', 'coordinates'],
+  PolygonRecord: ['id', 'coordinates'],
+  CircleRecord: ['id', 'latitude', 'longitude', 'radius'],
+};
+
 function keys<T>(fields: Record<keyof T, 0>): string[] {
   return Object.keys(fields);
 }
 
 const root = join(__dirname, '..', '..');
 
+type Fields = { names: string[]; required: string[] };
+
 /** `name → @Field names`, for every `class X : Record { … }` (Kotlin) or `struct X: Record { … }` (Swift). */
-function recordFields(source: string): Record<string, string[]> {
-  const records: Record<string, string[]> = {};
+function recordFields(source: string): Record<string, Fields> {
+  const records: Record<string, Fields> = {};
   const declaration = /(?:class|struct)\s+(\w+)\s*:\s*Record\s*\{([^}]*)\}/g;
+  // `@Field var x`, `@Field @Required var x` (Kotlin), `@Field(.required) var x` (Swift).
+  const field = /@Field(\([^)]*\))?((?:\s+@\w+)*)\s+var\s+(\w+)/g;
   for (const [, name, body] of source.matchAll(declaration)) {
-    records[name] = [...body.matchAll(/@Field\s+var\s+(\w+)/g)].map((m) => m[1]);
+    const fields = [...body.matchAll(field)];
+    records[name] = {
+      names: fields.map((m) => m[3]),
+      required: fields
+        .filter(
+          ([, options = '', annotations]) =>
+            options.includes('.required') || annotations.includes('@Required')
+        )
+        .map((m) => m[3]),
+    };
   }
   return records;
 }
@@ -98,6 +121,10 @@ describe.each([
   });
 
   it.each(Object.entries(expected))('%s has the wire fields', (name, fields) => {
-    expect(records[name]).toEqual(fields);
+    expect(records[name].names).toEqual(fields);
+  });
+
+  it.each(Object.keys(expected))('%s requires exactly its identity and position fields', (name) => {
+    expect(records[name].required).toEqual(required[name] ?? []);
   });
 });

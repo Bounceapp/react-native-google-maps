@@ -3,7 +3,7 @@ package com.usebounce.googlemaps
 /**
  * id → SDK object, fed by the diffs JS sends. JS only sends once the map is ready, so every
  * upsert can be materialised at once. Kept free of SDK types so it can be unit tested on the JVM.
- * Iterates in the order features were added, which is the order the SDK draws equal zIndexes in.
+ * Iterates in the order features were added, so whatever depends on order (tap ties) is stable.
  */
 internal class FeatureLayer<Data, Handle>(
   private val idOf: (Data) -> String,

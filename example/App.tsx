@@ -3,8 +3,10 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from '@react-navigation/native-stack';
+import { useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { lastAnimation } from './src/lastAnimation';
 import { Button, MapScreen } from './src/MapScreen';
 import type { RootStackParamList } from './src/navigation';
 
@@ -23,6 +25,8 @@ export default function App() {
 }
 
 function HomeScreen({ navigation }: NativeStackScreenProps<RootStackParamList, 'Home'>) {
+  // Settles after the map screen is gone when a slow animation was interrupted by going back.
+  const animation = useSyncExternalStore(lastAnimation.subscribe, lastAnimation.get);
   return (
     <View style={styles.home}>
       <Button
@@ -35,6 +39,7 @@ function HomeScreen({ navigation }: NativeStackScreenProps<RootStackParamList, '
         testID="open-map-2000"
         onPress={() => navigation.navigate('Map', { count: 2000 })}
       />
+      <Text testID="last-animation" style={styles.hint}>{`animation:${animation}`}</Text>
       <Text style={styles.hint}>Performance measurements live in the bench app (../bench).</Text>
     </View>
   );

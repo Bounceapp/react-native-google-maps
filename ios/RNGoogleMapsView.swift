@@ -31,6 +31,8 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   private var applied = AppliedProps()
   private var lastMoveWasGesture = false
   private var dashZoom: Float = -1
+  /// Camera animations whose promise is still out, so unmounting can settle them.
+  private var pendingAnimations: [PendingAnimation] = []
 
   private lazy var markers = FeatureLayer<MarkerRecord, GMSMarker>(
     idOf: { $0.id },
@@ -135,6 +137,17 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       mapView?.clear()
       mapView?.delegate = nil
     }
+  }
+
+  /// Fabric calls this when the view is unmounted (Expo views are never recycled). A camera
+  /// animation still running keeps the map alive until it ends, and its CATransaction completion
+  /// would only then resolve the promise; stop it here and reject, as Android's OnViewDestroys does.
+  override func invalidate() {
+    super.invalidate()
+    let pending = pendingAnimations
+    pendingAnimations.removeAll()
+    pending.forEach { $0.settle { $0.reject(MapUnmountedException()) } }
+    mapView?.layer.removeAllAnimations()
   }
 
   // MARK: - Props
@@ -351,16 +364,25 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   // MARK: - Camera
 
+  /// Resolves when the animation ends or something takes the camera over first: a later command
+  /// here, a gesture in willMove. The CATransaction completion alone would wait out the whole
+  /// duration either way. Unmounting rejects it (invalidate).
   func animateCamera(_ record: CameraRecord, duration: Double, promise: Promise) {
-    guard let mapView else { return promise.reject("ERR_MAP_NOT_READY", "The map is not ready") }
+    guard let mapView else { return promise.reject(MapNotReadyException()) }
+    settlePendingAnimations()
     let target = camera(from: record, current: mapView.camera)
     if duration == 0 {
       mapView.camera = target
       return promise.resolve()
     }
+    let pending = PendingAnimation(promise)
+    pendingAnimations.append(pending)
     CATransaction.begin()
     if duration > 0 { CATransaction.setAnimationDuration(duration / 1000) }
-    CATransaction.setCompletionBlock { promise.resolve() }
+    CATransaction.setCompletionBlock { [weak self] in
+      pending.settle { $0.resolve() }
+      self?.pendingAnimations.removeAll { $0 === pending }
+    }
     mapView.animate(to: target)
     CATransaction.commit()
   }
@@ -418,7 +440,15 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   func mapView(_ mapView: GMSMapView, willMove gesture: Bool) {
     lastMoveWasGesture = gesture
+    if gesture { settlePendingAnimations() }
     onCameraMoveStart(["gesture": gesture])
+  }
+
+  /// Interrupted animations count as finished, as on Android (`onCancel` resolves there).
+  private func settlePendingAnimations() {
+    let pending = pendingAnimations
+    pendingAnimations.removeAll()
+    pending.forEach { $0.settle { $0.resolve() } }
   }
 
   func mapView(_ mapView: GMSMapView, idleAt position: GMSCameraPosition) {
@@ -499,8 +529,29 @@ final class TouchRecorder: UIGestureRecognizer, UIGestureRecognizerDelegate {
   }
 }
 
+/// A promise that settles once: the CATransaction completion still runs after `deinit` rejected it.
+final class PendingAnimation {
+  private let promise: Promise
+  private var settled = false
+
+  init(_ promise: Promise) { self.promise = promise }
+
+  func settle(_ body: (Promise) -> Void) {
+    guard !settled else { return }
+    settled = true
+    body(promise)
+  }
+}
+
 // Expo's Exception is `@unchecked Sendable` and subclasses must restate it. Safe: no state of
-// its own, and `reason` is a constant.
+// their own, and `reason` is a constant. Expo derives the code from the class name.
+
+/// JS waits for onMapReady before calling view functions, so this only fires if a consumer bypasses it.
 final class MapNotReadyException: Exception, @unchecked Sendable {
   override var reason: String { "The map is not ready" }
+}
+
+/// A camera animation still running when the view was dropped.
+final class MapUnmountedException: Exception, @unchecked Sendable {
+  override var reason: String { "The map was unmounted" }
 }

@@ -103,7 +103,12 @@ The event carries that size, because `fitBounds` runs its maths in JS and React'
 event is not guaranteed to have arrived first.
 
 Unmounting closes the gate: ref commands still waiting, and any made afterwards, reject with
-"the map was unmounted" rather than hanging. The gate reopens if React re-runs the effects
+"the map was unmounted" rather than hanging. A camera animation already running natively is
+rejected the same way (`ERR_MAP_UNMOUNTED`) by the view as it goes: Android in `OnViewDestroys`,
+iOS in Fabric's `invalidate`, where it also stops the animation, since a running one keeps the
+map view alive until it ends and its CATransaction completion would only then resolve the promise.
+(E2E drivers on iOS wait for animations to end before they tap, so the flow that checks this has
+the app leave the screen itself.) The gate reopens if React re-runs the effects
 (strict mode), so the same component instance can go on to become ready.
 
 ## Native lifecycle (Android)

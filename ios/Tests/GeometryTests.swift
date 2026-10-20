@@ -14,6 +14,20 @@ final class GeometryTests: XCTestCase {
     XCTAssertEqual(iconPointSize(imageSize: .zero, width: 0, height: 0), CGSize(width: 1, height: 1))
   }
 
+  func testIntrinsicSizeKeepsItsLongestSideTo256() {
+    XCTAssertEqual(iconPointSize(imageSize: CGSize(width: 1024, height: 512), width: 0, height: 0), CGSize(width: 256, height: 128))
+    XCTAssertEqual(iconPointSize(imageSize: CGSize(width: 100, height: 2000), width: 0, height: 0), CGSize(width: 12.8, height: 256))
+  }
+
+  func testRequestedSizeIsNotCapped() {
+    XCTAssertEqual(iconPointSize(imageSize: CGSize(width: 10, height: 10), width: 600, height: 300), CGSize(width: 600, height: 300))
+  }
+
+  func testCapAppliesWhenOnlyOneSideIsRequested() {
+    // Width from the image (2000), height requested: the pair is scaled together, like Android.
+    XCTAssertEqual(iconPointSize(imageSize: CGSize(width: 2000, height: 1000), width: 0, height: 100), CGSize(width: 256, height: 12.8))
+  }
+
   func testMarkerFrameCentredAnchor() {
     let frame = markerFrame(anchorPoint: CGPoint(x: 100, y: 100), size: CGSize(width: 40, height: 40), groundAnchor: CGPoint(x: 0.5, y: 0.5))
     XCTAssertEqual(frame, CGRect(x: 80, y: 80, width: 40, height: 40))

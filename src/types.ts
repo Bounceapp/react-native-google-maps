@@ -43,7 +43,10 @@ export type MarkerData = {
   coordinate: LatLng;
   /** Defaults to the SDK's standard pin. */
   icon?: ImageSourcePropType;
-  /** Icon size in dp/pt. Defaults to the image's intrinsic size. */
+  /**
+   * Icon size in dp/pt. Defaults to the image's intrinsic size, kept to 256 dp/pt on its longest
+   * side. Native decodes straight to this size, so a large image costs its icon's bitmap, not its own.
+   */
   iconSize?: { width: number; height: number };
   anchor?: Anchor;
   zIndex?: number;

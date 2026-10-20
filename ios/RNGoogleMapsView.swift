@@ -263,8 +263,15 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     marker.accessibilityLabel = data.accessibilityLabel
   }
 
+  /// Icons are rendered for the screen this view is on. Markers only arrive after onMapReady, so
+  /// the view has been laid out in a window by then and its traits are known.
+  private var displayScale: CGFloat {
+    let scale = traitCollection.displayScale
+    return scale > 0 ? scale : window?.windowScene?.screen.scale ?? 2
+  }
+
   private func loadIcon(_ icon: IconRecord, for marker: GMSMarker, id: String) {
-    IconLoader.shared.load(icon) { [weak self, weak marker] image in
+    IconLoader.shared.load(icon, displayScale: displayScale) { [weak self, weak marker] image in
       guard let self, let marker else { return }
       // The marker may have been removed, or given another icon, while this one loaded.
       guard markers.handle(id) === marker, markers.data(id)?.icon?.key == icon.key else { return }

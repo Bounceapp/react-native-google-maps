@@ -1,0 +1,41 @@
+name: PR title
+
+# PRs are squash-merged with their title as the commit message, so the title is the commit on
+# main: it must be a conventional commit (see AGENTS.md, "Commits and PRs").
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional:
+    name: Conventional PR title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v5.5.3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            perf
+            refactor
+            test
+            docs
+            ci
+            build
+            chore
+            revert
+          scopes: |
+            android
+            ios
+            web
+            js
+            example
+            bench
+            deps
+          requireScope: false

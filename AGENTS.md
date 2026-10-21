@@ -209,6 +209,21 @@ installed side by side.
   values (`CameraValues`, not `[String: Any]`). After changing `swift_version`, re-run
   `pod install` in `example/ios`, or the Pods project keeps the old mode.
 
+## Commits and PRs
+
+PRs are squash-merged, and the PR title becomes the commit on `main`, so **PR titles follow
+[Conventional Commits](https://www.conventionalcommits.org/)**: `type(scope): summary`. CI's
+"Conventional PR title" check (`.github/workflows/pr-title.yml`) fails a PR whose title doesn't.
+
+- Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`, `chore`, `revert`.
+  A breaking change gets a `!` (`feat(js)!: …`) and a `BREAKING CHANGE:` paragraph in the body.
+- Scopes (optional): `android`, `ios`, `web`, `js` (the shared TypeScript), `example`, `bench`,
+  `deps`. Leave the scope out when a change spans platforms.
+- The summary says what changes for a user of the library, in the imperative:
+  `fix(android): show a marker switched from a loading icon to a cached one`.
+- Reference the issue in the body (`Closes #12`), not in the title.
+- Commits on a branch can be anything; only the title lands on `main`.
+
 ## Before you finish
 
 - Typecheck, lint and JS tests pass. Kotlin and Swift tests pass if you touched native code.

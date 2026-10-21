@@ -449,7 +449,8 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   }
 
   private func topmostMarker(at point: CGPoint, in mapView: GMSMapView, sdkChoice: GMSMarker) -> GMSMarker? {
-    var best: GMSMarker?
+    // The markers under the finger, oldest first (forEach's order).
+    var hits: [GMSMarker] = []
     markers.forEach { data, marker in
       guard marker.map != nil, data.tappable else { return }
       let size = marker.icon?.size ?? defaultMarkerSize
@@ -458,13 +459,12 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       let rotation = marker.rotation - (marker.isFlat ? mapView.camera.bearing : 0)
       guard markerContains(point, anchorPoint: anchor, size: size, groundAnchor: marker.groundAnchor, rotation: rotation)
       else { return }
-      // On equal zIndex the SDK's own choice wins, else the most recently added marker (forEach
-      // goes oldest first).
-      if best == nil || marker.zIndex > best!.zIndex || (marker.zIndex == best!.zIndex && best !== sdkChoice) {
-        best = marker
-      }
+      hits.append(marker)
     }
-    return best
+    let winner = topmostCandidate(
+      hits.indices.map { TapCandidate(id: $0, zIndex: hits[$0].zIndex) },
+      sdkChoice: hits.firstIndex { $0 === sdkChoice })
+    return winner.map { hits[$0] }
   }
 
   func mapView(_ mapView: GMSMapView, didTapAt coordinate: CLLocationCoordinate2D) {

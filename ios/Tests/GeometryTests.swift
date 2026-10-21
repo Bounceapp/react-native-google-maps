@@ -58,4 +58,29 @@ final class GeometryTests: XCTestCase {
     XCTAssertFalse(markerContains(CGPoint(x: 70, y: 100), anchorPoint: anchor, size: size, groundAnchor: bottom, rotation: 90))
     XCTAssertFalse(markerContains(CGPoint(x: 100, y: 70), anchorPoint: anchor, size: size, groundAnchor: bottom, rotation: 90))
   }
+
+  private func candidates(_ zIndexes: [Int32]) -> [TapCandidate<Int>] {
+    zIndexes.enumerated().map { TapCandidate(id: $0.offset, zIndex: $0.element) }
+  }
+
+  func testTapGoesToTheHighestZIndex() {
+    XCTAssertEqual(topmostCandidate(candidates([0, 10, 0]), sdkChoice: 0), 1)
+    XCTAssertEqual(topmostCandidate(candidates([-1, 0]), sdkChoice: 0), 1)
+  }
+
+  func testSDKChoiceKeepsATieWhateverItsPlace() {
+    for sdkChoice in 0..<3 {
+      XCTAssertEqual(topmostCandidate(candidates([0, 0, 0]), sdkChoice: sdkChoice), sdkChoice)
+    }
+  }
+
+  func testATieWithoutTheSDKChoiceGoesToTheMostRecentlyAdded() {
+    // E.g. the SDK picked a marker whose box doesn't contain the finger.
+    XCTAssertEqual(topmostCandidate(candidates([0, 0, 0]), sdkChoice: nil), 2)
+    XCTAssertEqual(topmostCandidate(candidates([0, 0, 0]), sdkChoice: 7), 2)
+  }
+
+  func testNoCandidateNoMarker() {
+    XCTAssertNil(topmostCandidate(candidates([]), sdkChoice: 0))
+  }
 }

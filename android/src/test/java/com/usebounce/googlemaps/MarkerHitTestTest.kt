@@ -31,7 +31,7 @@ class MarkerHitTestTest {
 
   @Test fun `the SDK's choice keeps a tie whatever its place`() {
     val boxes = sequenceOf(box("a", 20f, 20f), box("b", 30f, 30f), box("c", 25f, 25f))
-    assertEquals("a", topmostHit(boxes, 25f, 25f, sdkChoice = "a"))
+    for (choice in listOf("a", "b", "c")) assertEquals(choice, topmostHit(boxes, 25f, 25f, sdkChoice = choice))
   }
 
   @Test fun `ignores markers that don't contain the touch`() {

@@ -22,6 +22,28 @@ func markerContains(_ point: CGPoint, anchorPoint: CGPoint, size: CGSize, ground
   return markerFrame(anchorPoint: .zero, size: size, groundAnchor: groundAnchor).contains(upright)
 }
 
+/// A marker under the finger, for picking which one a tap belongs to.
+struct TapCandidate<ID: Equatable> {
+  let id: ID
+  let zIndex: Int32
+}
+
+/// The marker a tap belongs to among `candidates`, given oldest first: the highest zIndex; on a tie
+/// the SDK's own choice, else the most recently added. Same rule as Android's `topmostHit`.
+func topmostCandidate<ID: Equatable>(_ candidates: [TapCandidate<ID>], sdkChoice: ID?) -> ID? {
+  var best: TapCandidate<ID>?
+  for candidate in candidates {
+    guard let current = best else {
+      best = candidate
+      continue
+    }
+    if candidate.zIndex > current.zIndex || (candidate.zIndex == current.zIndex && current.id != sdkChoice) {
+      best = candidate
+    }
+  }
+  return best?.id
+}
+
 /// The longest side an icon gets when no size is requested, so a mis-sized image can't be huge.
 let maxIntrinsicIconPoints = 256.0
 

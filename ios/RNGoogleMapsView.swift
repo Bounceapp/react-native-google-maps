@@ -1,8 +1,11 @@
 import ExpoModulesCore
 import GoogleMaps
+import OSLog
 import UIKit.UIGestureRecognizerSubclass
 
-final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
+// The delegate conformance is isolated to the main actor: the SDK's headers don't say so, but it
+// calls its delegate on the main thread, and every callback here touches the view.
+final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   // Props. Applied in onPropsUpdated, after each batch of prop changes.
   var initialCamera: CameraRecord?
   var mapId: String?
@@ -29,6 +32,8 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
   private var applied = AppliedProps()
   private var lastMoveWasGesture = false
   private var dashZoom: Float = -1
+  /// Camera animations whose promise is still out, so unmounting can settle them.
+  private var pendingAnimations: [PendingAnimation] = []
 
   private lazy var markers = FeatureLayer<MarkerRecord, GMSMarker>(
     idOf: { $0.id },
@@ -127,46 +132,79 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
     // GMSMapView and its overlays hold each other strongly; clear() breaks that so the map can be
     // freed. Don't touch the feature layers here: a lazy layer that was never used would be
     // created now, and forming its `unowned self` capture during deallocation is a fatal error.
+    // assumeIsolated traps off the main thread, so every strong reference to the view must be
+    // main-actor owned: Expo's view registry is, and the icon loads only capture it weakly.
     MainActor.assumeIsolated {
       mapView?.clear()
       mapView?.delegate = nil
     }
   }
 
-  // MARK: - Props
-
-  private struct AppliedProps: Equatable {
-    var mapStyle: String?
-    // A new GMSMapView is already .normal.
-    var mapType: GMSMapViewType = .normal
-    var padding: UIEdgeInsets?
-    var minZoom: Double?
-    var maxZoom: Double?
+  /// Fabric calls this when the view is unmounted (Expo views are never recycled). A camera
+  /// animation still running keeps the map alive until it ends, and its CATransaction completion
+  /// would only then resolve the promise; stop it here and reject, as Android's OnViewDestroys does.
+  override func invalidate() {
+    super.invalidate()
+    let pending = pendingAnimations
+    pendingAnimations.removeAll()
+    pending.forEach { $0.settle { $0.reject(MapUnmountedException()) } }
+    mapView?.layer.removeAllAnimations()
   }
 
+  // MARK: - Props
+
+  /// What the map has been given. The defaults are a new GMSMapView's own, so the first apply
+  /// only sets what differs from them.
+  private struct AppliedProps: Equatable {
+    var mapStyle: String?
+    var mapType: GMSMapViewType = .normal
+    var padding: UIEdgeInsets = .zero
+    var minZoom: Double?
+    var maxZoom: Double?
+    var showsUserLocation = false
+    var scrollEnabled = true
+    var zoomEnabled = true
+    var rotateEnabled = true
+    var tiltEnabled = true
+  }
+
+  /// Sets only what changed: every prop batch comes through here, and the SDK setters aren't free
+  /// (`isMyLocationEnabled` owns a location subscription, `mapStyle` re-parses the JSON).
   private func applyProps(_ mapView: GMSMapView) {
     let next = AppliedProps(
       mapStyle: mapStyle,
       mapType: mapViewType(mapType),
       padding: padding.map { UIEdgeInsets(top: $0.top, left: $0.left, bottom: $0.bottom, right: $0.right) } ?? .zero,
       minZoom: minZoom,
-      maxZoom: maxZoom
+      maxZoom: maxZoom,
+      showsUserLocation: showsUserLocation,
+      scrollEnabled: scrollEnabled,
+      zoomEnabled: zoomEnabled,
+      rotateEnabled: rotateEnabled,
+      tiltEnabled: tiltEnabled
     )
-    if next.mapStyle != applied.mapStyle {
-      mapView.mapStyle = next.mapStyle.flatMap { try? GMSMapStyle(jsonString: $0) }
-    }
+    if next.mapStyle != applied.mapStyle { applyMapStyle(next.mapStyle, to: mapView) }
     if next.mapType != applied.mapType { mapView.mapType = next.mapType }
-    if next.padding != applied.padding { mapView.padding = next.padding ?? .zero }
+    if next.padding != applied.padding { mapView.padding = next.padding }
     if next.minZoom != applied.minZoom || next.maxZoom != applied.maxZoom {
       mapView.setMinZoom(Float(next.minZoom ?? Double(kGMSMinZoomLevel)), maxZoom: Float(next.maxZoom ?? Double(kGMSMaxZoomLevel)))
     }
+    if next.showsUserLocation != applied.showsUserLocation { mapView.isMyLocationEnabled = next.showsUserLocation }
+    if next.scrollEnabled != applied.scrollEnabled { mapView.settings.scrollGestures = next.scrollEnabled }
+    if next.zoomEnabled != applied.zoomEnabled { mapView.settings.zoomGestures = next.zoomEnabled }
+    if next.rotateEnabled != applied.rotateEnabled { mapView.settings.rotateGestures = next.rotateEnabled }
+    if next.tiltEnabled != applied.tiltEnabled { mapView.settings.tiltGestures = next.tiltEnabled }
     applied = next
+  }
 
-    mapView.isMyLocationEnabled = showsUserLocation
-    mapView.settings.scrollGestures = scrollEnabled
-    mapView.settings.zoomGestures = zoomEnabled
-    mapView.settings.rotateGestures = rotateEnabled
-    mapView.settings.tiltGestures = tiltEnabled
+  /// A style the SDK rejects keeps the map on its previous one (what Android's `setMapStyle`
+  /// does too) and is logged, since a silently default-looking map is hard to trace back.
+  private func applyMapStyle(_ json: String?, to mapView: GMSMapView) {
+    do {
+      mapView.mapStyle = try json.map { try GMSMapStyle(jsonString: $0) }
+    } catch {
+      log.error("mapStyle rejected by the Maps SDK, keeping the previous style: \(error.localizedDescription, privacy: .public)")
+    }
   }
 
   private func mapViewType(_ type: MapType) -> GMSMapViewType {
@@ -259,8 +297,15 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
     marker.accessibilityLabel = data.accessibilityLabel
   }
 
+  /// Icons are rendered for the screen this view is on. Markers only arrive after onMapReady, so
+  /// the view has been laid out in a window by then and its traits are known.
+  private var displayScale: CGFloat {
+    let scale = traitCollection.displayScale
+    return scale > 0 ? scale : window?.windowScene?.screen.scale ?? 2
+  }
+
   private func loadIcon(_ icon: IconRecord, for marker: GMSMarker, id: String) {
-    IconLoader.shared.load(icon) { [weak self, weak marker] image in
+    IconLoader.shared.load(icon, displayScale: displayScale) { [weak self, weak marker] image in
       guard let self, let marker else { return }
       // The marker may have been removed, or given another icon, while this one loaded.
       guard markers.handle(id) === marker, markers.data(id)?.icon?.key == icon.key else { return }
@@ -333,7 +378,8 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
     let clear = GMSStrokeStyle.solidColor(.clear)
     let styles = data.dashPattern.indices.map { $0 % 2 == 0 ? solid : clear }
     let lengths = data.dashPattern.map { NSNumber(value: $0 * metresPerPoint) }
-    polyline.spans = GMSStyleSpans(path, styles, lengths, .rhumb)
+    // Measured along the line as it is drawn: a geodesic polyline's segments are great circles.
+    polyline.spans = GMSStyleSpans(path, styles, lengths, data.geodesic ? .geodesic : .rhumb)
   }
 
   private func color(fromARGB value: Double) -> UIColor {
@@ -347,28 +393,38 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
 
   // MARK: - Camera
 
+  /// Resolves when the animation ends, or when a later command replaces it (the CATransaction
+  /// completion alone would wait out the whole duration). A gesture doesn't end it: the iOS SDK
+  /// animates on through one (checked with a HID swipe: the camera still reaches the target), unlike
+  /// Android, which stops the animation and settles there. Unmounting rejects it (invalidate).
   func animateCamera(_ record: CameraRecord, duration: Double, promise: Promise) {
-    guard let mapView else { return promise.reject("ERR_MAP_NOT_READY", "The map is not ready") }
+    guard let mapView else { return promise.reject(MapNotReadyException()) }
+    settlePendingAnimations()
     let target = camera(from: record, current: mapView.camera)
     if duration == 0 {
       mapView.camera = target
       return promise.resolve()
     }
+    let pending = PendingAnimation(promise)
+    pendingAnimations.append(pending)
     CATransaction.begin()
     if duration > 0 { CATransaction.setAnimationDuration(duration / 1000) }
-    CATransaction.setCompletionBlock { promise.resolve() }
+    CATransaction.setCompletionBlock { [weak self] in
+      pending.settle { $0.resolve() }
+      self?.pendingAnimations.removeAll { $0 === pending }
+    }
     mapView.animate(to: target)
     CATransaction.commit()
   }
 
-  func getCamera() throws -> [String: Any] {
+  func getCamera() throws -> CameraValues {
     guard let mapView else { throw MapNotReadyException() }
-    return cameraDictionary(mapView.camera)
+    return CameraValues(mapView.camera)
   }
 
-  func getBounds() throws -> [String: Any] {
+  func getBounds() throws -> BoundsValues {
     guard let mapView else { throw MapNotReadyException() }
-    return boundsDictionary(mapView)
+    return BoundsValues(mapView)
   }
 
   private func camera(from record: CameraRecord, current: GMSCameraPosition?) -> GMSCameraPosition {
@@ -379,24 +435,6 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
       zoom: record.zoom.map(Float.init) ?? current?.zoom ?? 0,
       bearing: record.bearing ?? current?.bearing ?? 0,
       viewingAngle: record.tilt ?? current?.viewingAngle ?? 0)
-  }
-
-  private func cameraDictionary(_ camera: GMSCameraPosition) -> [String: Any] {
-    [
-      "center": coordinateDictionary(camera.target),
-      "zoom": Double(camera.zoom),
-      "bearing": camera.bearing,
-      "tilt": camera.viewingAngle,
-    ]
-  }
-
-  private func boundsDictionary(_ mapView: GMSMapView) -> [String: Any] {
-    let bounds = GMSCoordinateBounds(region: mapView.projection.visibleRegion())
-    return ["northEast": coordinateDictionary(bounds.northEast), "southWest": coordinateDictionary(bounds.southWest)]
-  }
-
-  private func coordinateDictionary(_ c: CLLocationCoordinate2D) -> [String: Any] {
-    ["latitude": c.latitude, "longitude": c.longitude]
   }
 
   // MARK: - GMSMapViewDelegate
@@ -411,7 +449,8 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
   }
 
   private func topmostMarker(at point: CGPoint, in mapView: GMSMapView, sdkChoice: GMSMarker) -> GMSMarker? {
-    var best: GMSMarker?
+    // The markers under the finger, oldest first (forEach's order).
+    var hits: [GMSMarker] = []
     markers.forEach { data, marker in
       guard marker.map != nil, data.tappable else { return }
       let size = marker.icon?.size ?? defaultMarkerSize
@@ -420,12 +459,12 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
       let rotation = marker.rotation - (marker.isFlat ? mapView.camera.bearing : 0)
       guard markerContains(point, anchorPoint: anchor, size: size, groundAnchor: marker.groundAnchor, rotation: rotation)
       else { return }
-      // On equal zIndex the SDK's own choice wins.
-      if best == nil || marker.zIndex > best!.zIndex || (marker.zIndex == best!.zIndex && marker === sdkChoice) {
-        best = marker
-      }
+      hits.append(marker)
     }
-    return best
+    let winner = topmostCandidate(
+      hits.indices.map { TapCandidate(id: $0, zIndex: hits[$0].zIndex) },
+      sdkChoice: hits.firstIndex { $0 === sdkChoice })
+    return winner.map { hits[$0] }
   }
 
   func mapView(_ mapView: GMSMapView, didTapAt coordinate: CLLocationCoordinate2D) {
@@ -437,14 +476,67 @@ final class RNGoogleMapsView: ExpoView, GMSMapViewDelegate {
     onCameraMoveStart(["gesture": gesture])
   }
 
+  /// A replaced animation counts as finished, as on Android (`onCancel` resolves there).
+  private func settlePendingAnimations() {
+    let pending = pendingAnimations
+    pendingAnimations.removeAll()
+    pending.forEach { $0.settle { $0.resolve() } }
+  }
+
   func mapView(_ mapView: GMSMapView, idleAt position: GMSCameraPosition) {
     if abs(position.zoom - dashZoom) > 0.25 {
       dashZoom = position.zoom
       polylines.forEach { data, polyline in applyDashes(polyline, data) }
     }
-    onCameraIdle(["camera": cameraDictionary(position), "bounds": boundsDictionary(mapView), "gesture": lastMoveWasGesture])
+    onCameraIdle(["camera": CameraValues(position).dictionary, "bounds": BoundsValues(mapView).dictionary, "gesture": lastMoveWasGesture])
   }
 }
+
+// MARK: - Values sent to JS
+
+// Plain values, not dictionaries: `getCamera` and `getBounds` return them from the main actor
+// through assumeIsolated, which only lets Sendable results out.
+
+struct CameraValues: Sendable {
+  let center: CLLocationCoordinate2D
+  let zoom: Double
+  let bearing: Double
+  let tilt: Double
+
+  @MainActor
+  init(_ camera: GMSCameraPosition) {
+    center = camera.target
+    zoom = Double(camera.zoom)
+    bearing = camera.bearing
+    tilt = camera.viewingAngle
+  }
+
+  var dictionary: [String: Any] {
+    ["center": coordinateDictionary(center), "zoom": zoom, "bearing": bearing, "tilt": tilt]
+  }
+}
+
+struct BoundsValues: Sendable {
+  let northEast: CLLocationCoordinate2D
+  let southWest: CLLocationCoordinate2D
+
+  @MainActor
+  init(_ mapView: GMSMapView) {
+    let bounds = GMSCoordinateBounds(region: mapView.projection.visibleRegion())
+    northEast = bounds.northEast
+    southWest = bounds.southWest
+  }
+
+  var dictionary: [String: Any] {
+    ["northEast": coordinateDictionary(northEast), "southWest": coordinateDictionary(southWest)]
+  }
+}
+
+func coordinateDictionary(_ c: CLLocationCoordinate2D) -> [String: Any] {
+  ["latitude": c.latitude, "longitude": c.longitude]
+}
+
+private let log = Logger(subsystem: "com.usebounce.googlemaps", category: "RNGoogleMapsView")
 
 /// Size of the SDK's default red pin, used for hit testing markers without an icon.
 private let defaultMarkerSize = CGSize(width: 26, height: 40)
@@ -471,6 +563,29 @@ final class TouchRecorder: UIGestureRecognizer, UIGestureRecognizerDelegate {
   }
 }
 
+/// A promise that settles once: the CATransaction completion still runs after `deinit` rejected it.
+final class PendingAnimation {
+  private let promise: Promise
+  private var settled = false
+
+  init(_ promise: Promise) { self.promise = promise }
+
+  func settle(_ body: (Promise) -> Void) {
+    guard !settled else { return }
+    settled = true
+    body(promise)
+  }
+}
+
+// Expo's Exception is `@unchecked Sendable` and subclasses must restate it. Safe: no state of
+// their own, and `reason` is a constant. Expo derives the code from the class name.
+
+/// JS waits for onMapReady before calling view functions, so this only fires if a consumer bypasses it.
 final class MapNotReadyException: Exception, @unchecked Sendable {
   override var reason: String { "The map is not ready" }
+}
+
+/// A camera animation still running when the view was dropped.
+final class MapUnmountedException: Exception, @unchecked Sendable {
+  override var reason: String { "The map was unmounted" }
 }

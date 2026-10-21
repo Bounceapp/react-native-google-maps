@@ -21,7 +21,8 @@ Pod::Spec.new do |s|
   s.platforms      = { :ios => '16.4' }
   s.source         = { git: package['repository'] }
   s.static_framework = true
-  s.swift_version  = '5.9'
+  # Swift 6 language mode: complete data-race checking at compile time. Keep it there.
+  s.swift_version  = '6.0'
 
   s.dependency 'ExpoModulesCore'
 

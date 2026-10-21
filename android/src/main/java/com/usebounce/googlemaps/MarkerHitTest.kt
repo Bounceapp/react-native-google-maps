@@ -41,14 +41,15 @@ internal fun tapTarget(hit: String?, sdkChoice: String?, isTappable: (String) ->
 /**
  * The Maps SDKs ignore zIndex when deciding which of several overlapping markers receives a tap,
  * so a focused pin drawn on top can lose the tap to a neighbour underneath. Returns the id of the
- * topmost box containing (x, y), or null if none does; on equal zIndex the SDK's own choice wins.
+ * topmost box containing (x, y), or null if none does. On equal zIndex the SDK's own choice wins,
+ * else the box that comes last in [boxes] (the most recently added marker).
  */
 internal fun topmostHit(boxes: Sequence<HitBox>, x: Float, y: Float, sdkChoice: String?): String? {
   var best: HitBox? = null
   for (box in boxes) {
     if (!box.contains(x, y)) continue
     val current = best
-    if (current == null || box.zIndex > current.zIndex || (box.zIndex == current.zIndex && box.id == sdkChoice)) {
+    if (current == null || box.zIndex > current.zIndex || (box.zIndex == current.zIndex && current.id != sdkChoice)) {
       best = box
     }
   }

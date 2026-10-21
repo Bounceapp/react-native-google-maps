@@ -5,10 +5,19 @@ final class FeatureLayer<Data, Handle> {
   private let update: (_ handle: Handle, _ previous: Data, _ next: Data) -> Void
   private let remove: (Handle) -> Void
 
-  private var data: [String: Data] = [:]
-  private var handles: [String: Handle] = [:]
+  private final class Entry {
+    var data: Data
+    let handle: Handle
+    /// When it was added, so `forEach` can go oldest first.
+    let order: Int
+    init(_ data: Data, _ handle: Handle, _ order: Int) { self.data = data; self.handle = handle; self.order = order }
+  }
 
-  var count: Int { data.count }
+  // One dictionary, so data and handle can't get out of step.
+  private var entries: [String: Entry] = [:]
+  private var added = 0
+
+  var count: Int { entries.count }
 
   init(
     idOf: @escaping (Data) -> String,
@@ -24,31 +33,31 @@ final class FeatureLayer<Data, Handle> {
 
   func apply(upserts: [Data], removes: [String]) {
     for id in removes {
-      data[id] = nil
-      if let handle = handles.removeValue(forKey: id) { remove(handle) }
+      if let entry = entries.removeValue(forKey: id) { remove(entry.handle) }
     }
     for next in upserts {
       let id = idOf(next)
-      let previous = data.updateValue(next, forKey: id)
-      if let handle = handles[id], let previous {
-        update(handle, previous, next)
+      if let entry = entries[id] {
+        update(entry.handle, entry.data, next)
+        entry.data = next
       } else {
-        handles[id] = create(next)
+        entries[id] = Entry(next, create(next), added)
+        added += 1
       }
     }
   }
 
-  func handle(_ id: String) -> Handle? { handles[id] }
+  func handle(_ id: String) -> Handle? { entries[id]?.handle }
 
-  func data(_ id: String) -> Data? { data[id] }
+  func data(_ id: String) -> Data? { entries[id]?.data }
 
+  /// Every feature, oldest first, so whatever depends on order (tap ties) is stable.
   func forEach(_ body: (Data, Handle) -> Void) {
-    for (id, handle) in handles { if let item = data[id] { body(item, handle) } }
+    for entry in entries.values.sorted(by: { $0.order < $1.order }) { body(entry.data, entry.handle) }
   }
 
   func removeAll() {
-    handles.values.forEach(remove)
-    handles.removeAll()
-    data.removeAll()
+    entries.values.forEach { remove($0.handle) }
+    entries.removeAll()
   }
 }

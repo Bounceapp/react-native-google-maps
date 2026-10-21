@@ -211,9 +211,11 @@ installed side by side.
 
 ## Commits and PRs
 
-PRs are squash-merged, and the PR title becomes the commit on `main`, so **PR titles follow
-[Conventional Commits](https://www.conventionalcommits.org/)**: `type(scope): summary`. CI's
-"Conventional PR title" check (`.github/workflows/pr-title.yml`) fails a PR whose title doesn't.
+Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/):
+`type(scope): summary`. PRs are squash-merged with the title as the commit on `main` and the
+description as its body. The rules live in `commitlint.config.cjs`; the `commit-msg` hook in
+`.githooks/` (switched on by `npm install`) checks each commit, and CI's "Conventional commits"
+job checks the PR title and every commit the PR adds.
 
 - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`, `chore`, `revert`.
   A breaking change gets a `!` (`feat(js)!: …`) and a `BREAKING CHANGE:` paragraph in the body.
@@ -222,7 +224,7 @@ PRs are squash-merged, and the PR title becomes the commit on `main`, so **PR ti
 - The summary says what changes for a user of the library, in the imperative:
   `fix(android): show a marker switched from a loading icon to a cached one`.
 - Reference the issue in the body (`Closes #12`), not in the title.
-- Commits on a branch can be anything; only the title lands on `main`.
+- Merge commits (`Merge branch 'main' into …`) are fine; commitlint skips them.
 
 ## Before you finish
 

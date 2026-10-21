@@ -1,103 +1,141 @@
 package com.usebounce.googlemaps
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.util.Base64
 import android.util.Log
 import android.util.LruCache
 import androidx.annotation.MainThread
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import java.net.URL
-import java.util.concurrent.Executors
 
 /**
- * Loads marker icons once per (uri, size) for the whole process and shares the resulting
+ * Loads marker icons once per (icon, density) for the whole process and shares the resulting
  * descriptor between markers and maps. Hundreds of pins with a few icon variants decode a
  * few bitmaps.
  */
-object IconLoader {
+internal object IconLoader {
   private const val TAG = "RNGoogleMaps"
   private const val TIMEOUT_MS = 15_000
 
-  /** A loaded icon with its pixel size, which hit testing needs. */
-  private class Entry(val descriptor: BitmapDescriptor, val width: Int, val height: Int)
+  /** A loaded icon: the descriptor markers share, and its size in pixels, which hit testing needs. */
+  class Icon(val descriptor: BitmapDescriptor, val width: Int, val height: Int, internal val bytes: Int)
 
-  private val cache = LruCache<String, Entry>(64)
-  private val waiting = HashMap<String, MutableList<(BitmapDescriptor?) -> Unit>>()
-  private val executor = Executors.newFixedThreadPool(2)
-  private val main = Handler(Looper.getMainLooper())
+  // Sized in bytes, so a few large icons can't crowd out memory the way 64 of any size could.
+  private val cache = object : LruCache<String, Icon>((Runtime.getRuntime().maxMemory() / 16).toInt()) {
+    override fun sizeOf(key: String, value: Icon) = value.bytes
+  }
+  private val inFlight = HashMap<String, Deferred<Icon?>>()
+  // The loader's own scope: a load several maps wait for must not end when one of them goes.
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  // Downloads get a few threads of their own, so slow servers can't hold up bundled pins.
+  private val network = Dispatchers.IO.limitedParallelism(4)
 
-  fun key(icon: IconRecord): String = "${icon.uri}|${icon.width}|${icon.height}|${icon.scale}"
+  fun key(icon: IconRecord): String = iconKey(icon.uri, icon.width, icon.height, icon.scale)
 
   @MainThread
-  fun cached(icon: IconRecord): BitmapDescriptor? = cache.get(key(icon))?.descriptor
+  fun cached(icon: IconRecord, density: Float): Icon? = cache.get(iconCacheKey(key(icon), density))
 
+  /** The icon, loaded or from the cache, or null if it can't be loaded. Duplicate loads share one. */
   @MainThread
-  fun size(icon: IconRecord): Pair<Int, Int>? = cache.get(key(icon))?.let { it.width to it.height }
-
-  /** Calls [callback] on the main thread with the descriptor, or null if the image can't be loaded. */
-  @MainThread
-  fun load(context: Context, icon: IconRecord, callback: (BitmapDescriptor?) -> Unit) {
-    val key = key(icon)
-    cache.get(key)?.let { return callback(it.descriptor) }
-
-    waiting[key]?.let { it.add(callback); return }
-    waiting[key] = mutableListOf(callback)
-
+  suspend fun load(context: Context, icon: IconRecord, density: Float): Icon? {
+    val cacheKey = iconCacheKey(key(icon), density)
+    cache.get(cacheKey)?.let { return it }
+    // The shared scope outlives the caller, so it must not hold the caller's (Activity) context.
     val appContext = context.applicationContext
-    executor.execute {
-      val bitmap = try {
-        decode(appContext, icon)?.let { scale(it, icon, appContext.resources.displayMetrics.density) }
-      } catch (e: Exception) {
-        Log.w(TAG, "Couldn't load marker icon ${icon.uri}", e)
-        null
+    val load = inFlight.getOrPut(cacheKey) {
+      scope.async {
+        try {
+          fetch(appContext, icon, density)?.also { cache.put(cacheKey, it) }
+        } finally {
+          inFlight.remove(cacheKey)
+        }
       }
-      main.post {
-        // BitmapDescriptorFactory has to be called after the Maps SDK is initialised, which is
-        // guaranteed here: loads only start once a map is ready.
-        val descriptor = bitmap?.let(BitmapDescriptorFactory::fromBitmap)
-        if (descriptor != null) cache.put(key, Entry(descriptor, bitmap.width, bitmap.height))
-        waiting.remove(key)?.forEach { it(descriptor) }
-      }
+    }
+    return load.await()
+  }
+
+  /** Frees cached icons under memory pressure. Markers keep the descriptors they show. */
+  @MainThread
+  fun trim(level: Int) {
+    @Suppress("DEPRECATION")
+    when {
+      level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> cache.evictAll()
+      // RUNNING_LOW and RUNNING_CRITICAL; UI_HIDDEN (leaving the app) is no reason to drop icons.
+      level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ->
+        cache.trimToSize(cache.maxSize() / 2)
     }
   }
 
-  private fun decode(context: Context, icon: IconRecord): Bitmap? {
-    val uri = icon.uri
-    return when {
-      uri.startsWith("http://") || uri.startsWith("https://") -> {
+  private suspend fun fetch(context: Context, icon: IconRecord, density: Float): Icon? = try {
+    val source = iconSource(icon.uri)
+    val decoded = withContext(if (source is IconSource.Remote) network else Dispatchers.IO) {
+      decode(context, source, icon, density)
+    }
+    val bitmap = decoded?.let { (raw, size) -> withContext(Dispatchers.Default) { scale(raw, size) } }
+    // BitmapDescriptorFactory needs the Maps SDK initialised, which it is: loads only start once a
+    // map is ready.
+    bitmap?.let { Icon(BitmapDescriptorFactory.fromBitmap(it), it.width, it.height, it.allocationByteCount) }
+  } catch (e: CancellationException) {
+    throw e
+  } catch (e: Throwable) {
+    // OutOfMemoryError included: one oversized icon must not take the app down.
+    Log.w(TAG, "Couldn't load marker icon ${icon.uri.take(100)}", e)
+    null
+  }
+
+  /**
+   * Decodes in two passes: the image's size first, then the pixels, subsampled to the smallest
+   * power-of-two reduction that still covers the icon's size. A large image never sits in memory
+   * at full size. Returns the bitmap and the exact pixel size to scale it to.
+   */
+  private fun decode(context: Context, source: IconSource, icon: IconRecord, density: Float): Pair<Bitmap, Pair<Int, Int>>? {
+    val decode: (BitmapFactory.Options) -> Bitmap? = when (source) {
+      is IconSource.Remote -> {
         // Without timeouts a stalled server would hold a loader thread, and every marker waiting
-        // on this icon stays hidden, for good.
-        val connection = URL(uri).openConnection().apply {
+        // on this icon stays hidden, for good. Icons are small: read once, decode twice.
+        val connection = URL(source.url).openConnection().apply {
           connectTimeout = TIMEOUT_MS
           readTimeout = TIMEOUT_MS
         }
-        connection.getInputStream().use(BitmapFactory::decodeStream)
+        val bytes = connection.getInputStream().use { it.readBytes() }
+        ({ options -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) })
       }
-      uri.startsWith("file://") -> BitmapFactory.decodeFile(Uri.parse(uri).path)
-      uri.startsWith("/") -> BitmapFactory.decodeFile(uri)
-      uri.startsWith("data:") -> {
-        val bytes = Base64.decode(uri.substringAfter(","), Base64.DEFAULT)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+      is IconSource.File -> ({ options -> BitmapFactory.decodeFile(source.path, options) })
+      is IconSource.Data -> {
+        val bytes = Base64.decode(source.base64, Base64.DEFAULT)
+        ({ options -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) })
       }
-      // Release builds bundle require()d images as resources named after their path.
-      else -> {
+      is IconSource.Resource -> {
         val resources = context.resources
-        val id = resources.getIdentifier(uri, "drawable", context.packageName)
-          .takeIf { it != 0 } ?: resources.getIdentifier(uri, "raw", context.packageName)
-        if (id == 0) null
-        else BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply { inScaled = false })
+        val id = resources.getIdentifier(source.name, "drawable", context.packageName)
+          .takeIf { it != 0 } ?: resources.getIdentifier(source.name, "raw", context.packageName)
+        if (id == 0) return null
+        ({ options -> BitmapFactory.decodeResource(resources, id, options.apply { inScaled = false }) })
       }
     }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    decode(bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val size = iconPixelSize(bounds.outWidth, bounds.outHeight, icon.width, icon.height, icon.scale, density)
+    val options = BitmapFactory.Options().apply {
+      inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, size.first, size.second)
+    }
+    return decode(options)?.let { it to size }
   }
 
-  private fun scale(bitmap: Bitmap, icon: IconRecord, density: Float): Bitmap {
-    val (width, height) = iconPixelSize(bitmap.width, bitmap.height, icon.width, icon.height, icon.scale, density)
+  private fun scale(bitmap: Bitmap, size: Pair<Int, Int>): Bitmap {
+    val (width, height) = size
     if (width == bitmap.width && height == bitmap.height) return bitmap
     return Bitmap.createScaledBitmap(bitmap, width, height, true).also {
       if (it !== bitmap) bitmap.recycle()

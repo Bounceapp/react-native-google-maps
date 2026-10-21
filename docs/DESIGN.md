@@ -55,7 +55,10 @@ hierarchy that gets snapshotted to a bitmap and kept in sync, and that is the ma
 it is slow with hundreds of pins. Here markers are plain objects:
 
 - JS keeps the previous list, diffs it by `id` (shallow field compare) and sends **only
-  upserts and removes** to native in one call.
+  upserts and removes** to native in one call. Items are immutable, like React state: an object
+  seen before isn't converted again, so an edit in place goes unnoticed (dev builds warn).
+- If native rejects a call (one bad item fails the whole batch), JS no longer knows what native
+  holds, so the next change of that list re-sends every item and repeats the failed removes.
 - Native keeps `id → SDK marker`. It updates only the fields that changed and caches one
   bitmap per icon key, so 300 pins with three icon variants mean three decoded bitmaps.
 - Tapping a marker sends back only its `id`. The SDK's default info window and
@@ -100,7 +103,12 @@ The event carries that size, because `fitBounds` runs its maths in JS and React'
 event is not guaranteed to have arrived first.
 
 Unmounting closes the gate: ref commands still waiting, and any made afterwards, reject with
-"the map was unmounted" rather than hanging. The gate reopens if React re-runs the effects
+"the map was unmounted" rather than hanging. A camera animation already running natively is
+rejected the same way (`ERR_MAP_UNMOUNTED`) by the view as it goes: Android in `OnViewDestroys`,
+iOS in Fabric's `invalidate`, where it also stops the animation, since a running one keeps the
+map view alive until it ends and its CATransaction completion would only then resolve the promise.
+(E2E drivers on iOS wait for animations to end before they tap, so the flow that checks this has
+the app leave the screen itself.) The gate reopens if React re-runs the effects
 (strict mode), so the same component instance can go on to become ready.
 
 ## Native lifecycle (Android)
@@ -130,6 +138,24 @@ every re-attach, leaking a ~4 MB renderer each time. The rules here:
 
 A memory regression test pushes and pops a map screen with 300 markers in a loop and
 asserts the heap stays flat.
+
+## Marker taps
+
+Both SDKs can give a tap to the wrong one of several overlapping markers: in the example's
+focus flow (`02-marker-press.yaml`) the focused pin, raised to zIndex 10 with a bigger icon, loses
+the second tap to a neighbour underneath. Checked on 2026-10-19 with play-services-maps 20.1.0 and
+the iOS SDK 11.2.0, with our resolution switched off: the flow fails on both. Simpler overlaps
+(zIndex set at creation, or raised later) went to the right marker, so the SDKs' rule isn't plain
+creation order, but the focus case is the one Bounce has.
+
+So on a marker tap the views pick the marker themselves: the topmost (zIndex) tappable marker
+whose icon, anchored and rotated as drawn, contains the finger; on a tie, the SDK's choice, else
+the most recently added marker. Since the SDK's choice wins a tie, a second tap on two markers
+with the same zIndex can switch between them (the Android SDK cycles through overlapping markers). iOS
+already skips untappable markers (`isTappable`); Android's SDK has no such setting, so a tap the
+SDK gives to an untappable marker goes to a tappable one underneath, or else to `onPress` with the
+touched coordinate. Flat markers turn with the map's bearing; tilt is ignored, so on a tilted map a
+flat marker's tap area is approximate.
 
 ## Platform notes
 

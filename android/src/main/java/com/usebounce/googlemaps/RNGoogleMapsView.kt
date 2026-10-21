@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
@@ -19,13 +20,10 @@ import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.Circle
 import com.google.android.gms.maps.model.CircleOptions
-import com.google.android.gms.maps.model.Dash
-import com.google.android.gms.maps.model.Gap
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
-import com.google.android.gms.maps.model.PatternItem
 import com.google.android.gms.maps.model.Polygon
 import com.google.android.gms.maps.model.PolygonOptions
 import com.google.android.gms.maps.model.Polyline
@@ -56,7 +54,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   var mapId: String? = null
   var liteMode = false
   var mapStyle: String? = null
-  var mapType: String? = null
+  var mapType = MapType.NORMAL
   var padding: InsetsRecord? = null
   var minZoom: Double? = null
   var maxZoom: Double? = null
@@ -103,21 +101,21 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private val polylines = FeatureLayer<PolylineRecord, Polyline>(
     idOf = { it.id },
     create = { requireMap().addPolyline(polylineOptions(it)) },
-    update = { handle, _, next -> updatePolyline(handle, next) },
+    update = ::updatePolyline,
     remove = { it.remove() },
   )
 
   private val polygons = FeatureLayer<PolygonRecord, Polygon>(
     idOf = { it.id },
     create = { requireMap().addPolygon(polygonOptions(it)) },
-    update = { handle, _, next -> updatePolygon(handle, next) },
+    update = ::updatePolygon,
     remove = { it.remove() },
   )
 
   private val circles = FeatureLayer<CircleRecord, Circle>(
     idOf = { it.id },
     create = { requireMap().addCircle(circleOptions(it)) },
-    update = { handle, _, next -> updateCircle(handle, next) },
+    update = ::updateCircle,
     remove = { it.remove() },
   )
 
@@ -174,9 +172,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
     // Returning true skips the SDK's default: centring the camera and opening an info window.
     map.setOnMarkerClickListener { marker ->
-      val tapped = marker.tag as? String
-      val id = tapped?.let { topmostMarkerAtTouch(map, it) }
-      if (id != null && markers.data(id)?.tappable != false) onMarkerPress(mapOf("id" to id))
+      val id = markerAtTouch(map, sdkChoice = (marker.tag as? MarkerTag)?.id)
+      if (id != null) onMarkerPress(mapOf("id" to id))
+      else onMapPress(mapOf("coordinate" to latLngMap(touchCoordinate(map) ?: marker.position)))
       true
     }
     map.setOnMapClickListener { onMapPress(mapOf("coordinate" to latLngMap(it))) }
@@ -203,25 +201,39 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     return super.dispatchTouchEvent(event)
   }
 
-  /** See [topmostHit]: the SDK ignores zIndex between overlapping markers, so pick ourselves. */
-  private fun topmostMarkerAtTouch(map: GoogleMap, sdkChoice: String): String {
-    if (touchX.isNaN()) return sdkChoice
+  /**
+   * The marker a tap belongs to, or null for the map. The SDK ignores zIndex between overlapping
+   * markers (a focused pin can lose the tap to a neighbour underneath) and has no untappable
+   * markers, so pick ourselves: the topmost tappable marker under the finger.
+   */
+  private fun markerAtTouch(map: GoogleMap, sdkChoice: String?): String? {
+    val tappable = { id: String -> markers.data(id)?.tappable != false }
+    if (touchX.isNaN()) return tapTarget(hit = null, sdkChoice, tappable)
     val projection = map.projection
+    val bearing = map.cameraPosition.bearing
     val boxes = markers.entries().mapNotNull { (data, marker) ->
       if (!data.tappable || !marker.isVisible) return@mapNotNull null
-      val (width, height) = data.icon?.let(IconLoader::size) ?: defaultMarkerSize()
+      val (width, height) = (marker.tag as? MarkerTag)?.iconSize ?: defaultMarkerSize()
       val point = projection.toScreenLocation(marker.position)
       HitBox(
         id = data.id,
-        left = point.x - data.anchorX.toFloat() * width,
-        top = point.y - data.anchorY.toFloat() * height,
+        x = point.x.toFloat(),
+        y = point.y.toFloat(),
+        anchorX = data.anchorX.toFloat(),
+        anchorY = data.anchorY.toFloat(),
         width = width.toFloat(),
         height = height.toFloat(),
+        // Flat markers turn with the map, so their rotation is from north, not from the screen's up.
+        rotation = data.rotation.toFloat() - if (data.flat) bearing else 0f,
         zIndex = data.zIndex.toFloat(),
       )
     }
-    return topmostHit(boxes, touchX, touchY, sdkChoice)
+    // Nothing of ours under the finger: the SDK hit-tests a slightly larger area than the icon.
+    return tapTarget(topmostHit(boxes, touchX, touchY, sdkChoice), sdkChoice, tappable)
   }
+
+  private fun touchCoordinate(map: GoogleMap): LatLng? =
+    if (touchX.isNaN()) null else map.projection.fromScreenLocation(Point(touchX.toInt(), touchY.toInt()))
 
   /** The SDK's default red pin, roughly 27×43 dp. */
   private fun defaultMarkerSize() = px(27.0) to px(43.0)
@@ -279,10 +291,10 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val next = AppliedProps(
       mapStyle = mapStyle,
       mapType = when (mapType) {
-        "satellite" -> GoogleMap.MAP_TYPE_SATELLITE
-        "hybrid" -> GoogleMap.MAP_TYPE_HYBRID
-        "terrain" -> GoogleMap.MAP_TYPE_TERRAIN
-        else -> GoogleMap.MAP_TYPE_NORMAL
+        MapType.NORMAL -> GoogleMap.MAP_TYPE_NORMAL
+        MapType.SATELLITE -> GoogleMap.MAP_TYPE_SATELLITE
+        MapType.HYBRID -> GoogleMap.MAP_TYPE_HYBRID
+        MapType.TERRAIN -> GoogleMap.MAP_TYPE_TERRAIN
       },
       padding = padding?.let { listOf(px(it.left), px(it.top), px(it.right), px(it.bottom)) } ?: listOf(0, 0, 0, 0),
       minZoom = minZoom,
@@ -333,7 +345,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   fun applyCircles(diff: CircleDiffRecord) = circles.apply(diff.upserts, diff.removes)
 
   private fun createMarker(data: MarkerRecord): Marker {
-    val icon = data.icon?.let(IconLoader::cached)
+    val icon = data.icon?.let { IconLoader.cached(it, density) }
     val options = MarkerOptions()
       .position(LatLng(data.latitude, data.longitude))
       .anchor(data.anchorX.toFloat(), data.anchorY.toFloat())
@@ -344,11 +356,11 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       .title(data.accessibilityLabel)
       // Hidden until its icon is loaded, so the default red pin never flashes.
       .visible(data.icon == null || icon != null)
-    icon?.let(options::icon)
+    icon?.let { options.icon(it.descriptor) }
 
     val marker = requireMap().addMarker(options)
       ?: error("GoogleMap.addMarker returned null")
-    marker.tag = data.id
+    marker.tag = MarkerTag(data.id).apply { iconSize = icon?.let { it.width to it.height } }
     if (data.icon != null && icon == null) loadIcon(marker, data.id, data.icon!!)
     return marker
   }
@@ -371,20 +383,37 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     if (previousKey != nextIcon?.let(IconLoader::key)) {
       if (nextIcon == null) {
         marker.setIcon(null)
+        (marker.tag as? MarkerTag)?.iconSize = null
         marker.isVisible = true
       } else {
-        // Keep showing the previous icon until the new one is ready.
-        IconLoader.cached(nextIcon)?.let(marker::setIcon) ?: loadIcon(marker, next.id, nextIcon)
+        val cached = IconLoader.cached(nextIcon, density)
+        if (cached != null) {
+          marker.setIcon(cached.descriptor)
+          (marker.tag as? MarkerTag)?.iconSize = cached.width to cached.height
+          // It may still be hidden, waiting for an icon that never came: the load sees it's out of
+          // date and leaves the marker alone.
+          marker.isVisible = true
+        } else {
+          // Keep showing the previous icon until the new one is ready.
+          loadIcon(marker, next.id, nextIcon)
+        }
       }
     }
   }
 
   private fun loadIcon(marker: Marker, id: String, icon: IconRecord) {
-    IconLoader.load(context, icon) { descriptor ->
+    // In the view's scope: dropping the view stops waiting at once, so a slow download can't keep
+    // it in memory. The load itself goes on for any other map that wants the same icon.
+    viewScope.launch {
+      val loaded = IconLoader.load(context, icon, density)
       // The marker may have been removed, or given another icon, while this one loaded.
-      if (markers.handle(id) !== marker) return@load
-      if (markers.data(id)?.icon?.let(IconLoader::key) != IconLoader.key(icon)) return@load
-      descriptor?.let(marker::setIcon)
+      if (markers.handle(id) !== marker) return@launch
+      if (markers.data(id)?.icon?.let(IconLoader::key) != IconLoader.key(icon)) return@launch
+      // An icon that can't be loaded leaves the marker as it was: hidden if it is new (never the
+      // default pin), on its previous icon if it had one.
+      if (loaded == null) return@launch
+      marker.setIcon(loaded.descriptor)
+      (marker.tag as? MarkerTag)?.iconSize = loaded.width to loaded.height
       marker.isVisible = true
     }
   }
@@ -392,18 +421,19 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private fun polylineOptions(data: PolylineRecord) = PolylineOptions()
     .addAll(points(data.coordinates))
     .color(argb(data.color))
-    .width(px(data.width).toFloat())
-    .pattern(pattern(data.dashPattern))
+    .width(pxF(data.width))
+    .pattern(pattern(data.dashPattern, density))
     .geodesic(data.geodesic)
     .zIndex(data.zIndex.toFloat())
 
-  private fun updatePolyline(polyline: Polyline, data: PolylineRecord) {
-    polyline.points = points(data.coordinates)
-    polyline.color = argb(data.color)
-    polyline.width = px(data.width).toFloat()
-    polyline.pattern = pattern(data.dashPattern)
-    polyline.isGeodesic = data.geodesic
-    polyline.zIndex = data.zIndex.toFloat()
+  // Sets only what changed: a new path makes the SDK copy and re-tessellate the whole line.
+  private fun updatePolyline(polyline: Polyline, previous: PolylineRecord, next: PolylineRecord) {
+    if (!previous.coordinates.contentEquals(next.coordinates)) polyline.points = points(next.coordinates)
+    if (previous.color != next.color) polyline.color = argb(next.color)
+    if (previous.width != next.width) polyline.width = pxF(next.width)
+    if (!previous.dashPattern.contentEquals(next.dashPattern)) polyline.pattern = pattern(next.dashPattern, density)
+    if (previous.geodesic != next.geodesic) polyline.isGeodesic = next.geodesic
+    if (previous.zIndex != next.zIndex) polyline.zIndex = next.zIndex.toFloat()
   }
 
   // Shapes aren't clickable (the SDK default), so taps reach the map's click listener.
@@ -412,18 +442,18 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     .apply { data.holes.forEach { addHole(points(it)) } }
     .fillColor(argb(data.fillColor))
     .strokeColor(argb(data.strokeColor))
-    .strokeWidth(px(data.strokeWidth).toFloat())
+    .strokeWidth(pxF(data.strokeWidth))
     .geodesic(data.geodesic)
     .zIndex(data.zIndex.toFloat())
 
-  private fun updatePolygon(polygon: Polygon, data: PolygonRecord) {
-    polygon.points = points(data.coordinates)
-    polygon.holes = data.holes.map(::points)
-    polygon.fillColor = argb(data.fillColor)
-    polygon.strokeColor = argb(data.strokeColor)
-    polygon.strokeWidth = px(data.strokeWidth).toFloat()
-    polygon.isGeodesic = data.geodesic
-    polygon.zIndex = data.zIndex.toFloat()
+  private fun updatePolygon(polygon: Polygon, previous: PolygonRecord, next: PolygonRecord) {
+    if (!previous.coordinates.contentEquals(next.coordinates)) polygon.points = points(next.coordinates)
+    if (!sameHoles(previous.holes, next.holes)) polygon.holes = next.holes.map(::points)
+    if (previous.fillColor != next.fillColor) polygon.fillColor = argb(next.fillColor)
+    if (previous.strokeColor != next.strokeColor) polygon.strokeColor = argb(next.strokeColor)
+    if (previous.strokeWidth != next.strokeWidth) polygon.strokeWidth = pxF(next.strokeWidth)
+    if (previous.geodesic != next.geodesic) polygon.isGeodesic = next.geodesic
+    if (previous.zIndex != next.zIndex) polygon.zIndex = next.zIndex.toFloat()
   }
 
   private fun circleOptions(data: CircleRecord) = CircleOptions()
@@ -431,28 +461,18 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     .radius(data.radius)
     .fillColor(argb(data.fillColor))
     .strokeColor(argb(data.strokeColor))
-    .strokeWidth(px(data.strokeWidth).toFloat())
+    .strokeWidth(pxF(data.strokeWidth))
     .zIndex(data.zIndex.toFloat())
 
-  private fun updateCircle(circle: Circle, data: CircleRecord) {
-    circle.center = LatLng(data.latitude, data.longitude)
-    circle.radius = data.radius
-    circle.fillColor = argb(data.fillColor)
-    circle.strokeColor = argb(data.strokeColor)
-    circle.strokeWidth = px(data.strokeWidth).toFloat()
-    circle.zIndex = data.zIndex.toFloat()
-  }
-
-  private fun argb(value: Double): Int = value.toLong().toInt()
-
-  private fun points(flat: DoubleArray): List<LatLng> =
-    List(flat.size / 2) { LatLng(flat[it * 2], flat[it * 2 + 1]) }
-
-  private fun pattern(dashes: DoubleArray): List<PatternItem>? {
-    if (dashes.isEmpty()) return null
-    return dashes.mapIndexed { i, length ->
-      if (i % 2 == 0) Dash(px(length).toFloat()) else Gap(px(length).toFloat())
+  private fun updateCircle(circle: Circle, previous: CircleRecord, next: CircleRecord) {
+    if (previous.latitude != next.latitude || previous.longitude != next.longitude) {
+      circle.center = LatLng(next.latitude, next.longitude)
     }
+    if (previous.radius != next.radius) circle.radius = next.radius
+    if (previous.fillColor != next.fillColor) circle.fillColor = argb(next.fillColor)
+    if (previous.strokeColor != next.strokeColor) circle.strokeColor = argb(next.strokeColor)
+    if (previous.strokeWidth != next.strokeWidth) circle.strokeWidth = pxF(next.strokeWidth)
+    if (previous.zIndex != next.zIndex) circle.zIndex = next.zIndex.toFloat()
   }
 
   // endregion
@@ -523,7 +543,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   private fun requireMap(): GoogleMap = map ?: throw MapNotReadyException()
 
-  private fun px(dp: Double): Int = (dp * density).toInt()
+  private fun px(dp: Double): Int = px(dp, density)
+
+  private fun pxF(dp: Double): Float = pxF(dp, density)
 }
 
 private suspend fun MapView.awaitMap(): GoogleMap =
@@ -545,6 +567,11 @@ private suspend fun View.awaitLaidOut() {
     addOnLayoutChangeListener(listener)
     continuation.invokeOnCancellation { removeOnLayoutChangeListener(listener) }
   }
+}
+
+/** Kept on each SDK marker: its id, and the pixel size of the icon it shows (null: the default pin). */
+private class MarkerTag(val id: String) {
+  var iconSize: Pair<Int, Int>? = null
 }
 
 /** The live map views, so the module can pass on low-memory events. */

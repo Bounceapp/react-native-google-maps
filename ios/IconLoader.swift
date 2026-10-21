@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 
 /// Loads marker icons once per (uri, size) for the whole process and shares the resulting
@@ -11,14 +12,17 @@ final class IconLoader {
 
   private init() {
     cache.countLimit = 64
+    // Costs are bitmap bytes, so a few large icons can't hold more than this between them.
+    cache.totalCostLimit = 32 * 1024 * 1024
   }
 
   func cached(_ icon: IconRecord) -> UIImage? {
     cache.object(forKey: icon.key as NSString)
   }
 
-  /// Calls `completion` on the main thread with the image, or nil if it can't be loaded.
-  func load(_ icon: IconRecord, completion: @escaping (UIImage?) -> Void) {
+  /// Calls `completion` on the main thread with the image, rendered for `displayScale`, or nil
+  /// if it can't be loaded.
+  func load(_ icon: IconRecord, displayScale: CGFloat, completion: @escaping (UIImage?) -> Void) {
     let key = icon.key
     if let image = cache.object(forKey: key as NSString) { return completion(image) }
     if waiting[key] != nil { waiting[key]!.append(completion); return }
@@ -28,14 +32,16 @@ final class IconLoader {
     let width = icon.width
     let height = icon.height
     let scale = icon.scale
-    let screenScale = UIScreen.main.scale
 
     Task.detached(priority: .userInitiated) {
       let image = (try? await Self.fetch(uri)).flatMap {
-        Self.render($0, width: width, height: height, sourceScale: scale, screenScale: screenScale)
+        Self.render($0, width: width, height: height, sourceScale: scale, displayScale: displayScale)
       }
       await MainActor.run {
-        if let image { self.cache.setObject(image, forKey: key as NSString) }
+        if let image {
+          let bytes = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+          self.cache.setObject(image, forKey: key as NSString, cost: bytes)
+        }
         self.waiting.removeValue(forKey: key)?.forEach { $0(image) }
       }
     }
@@ -51,17 +57,37 @@ final class IconLoader {
     return data
   }
 
+  /// Decodes straight to the icon's size: ImageIO subsamples while it decodes, so a large source
+  /// never costs its full bitmap (`UIImage(data:)` would decode all of it, then scale).
   private nonisolated static func render(
-    _ data: Data, width: Double, height: Double, sourceScale: Double, screenScale: CGFloat
+    _ data: Data, width: Double, height: Double, sourceScale: Double, displayScale: CGFloat
   ) -> UIImage? {
-    guard let source = UIImage(data: data, scale: max(sourceScale, 1)) else { return nil }
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let pixelWidth = properties[kCGImagePropertyPixelWidth] as? Double,
+      let pixelHeight = properties[kCGImagePropertyPixelHeight] as? Double
+    else { return nil }
+    // The properties are the stored pixels; an EXIF rotation of 90° swaps the sides on screen.
+    let rotated = (properties[kCGImagePropertyOrientation] as? UInt32 ?? 1) >= 5
+    let sourceScale = max(sourceScale, 1)
     let size = iconPointSize(
-      imageSize: source.size, width: width, height: height)
-    if size == source.size && source.scale == screenScale { return source }
+      imageSize: CGSize(width: (rotated ? pixelHeight : pixelWidth) / sourceScale, height: (rotated ? pixelWidth : pixelHeight) / sourceScale),
+      width: width, height: height)
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceThumbnailMaxPixelSize: Int((max(size.width, size.height) * displayScale).rounded(.up)),
+    ]
+    guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+    let image = UIImage(cgImage: cgImage, scale: displayScale, orientation: .up)
+    // The thumbnail keeps the aspect ratio and never grows: a requested size that differs is
+    // drawn to exactly, as Android and web do.
+    if abs(image.size.width - size.width) < 0.5, abs(image.size.height - size.height) < 0.5 { return image }
     let format = UIGraphicsImageRendererFormat()
-    format.scale = screenScale
+    format.scale = displayScale
     return UIGraphicsImageRenderer(size: size, format: format).image { _ in
-      source.draw(in: CGRect(origin: .zero, size: size))
+      image.draw(in: CGRect(origin: .zero, size: size))
     }
   }
 }

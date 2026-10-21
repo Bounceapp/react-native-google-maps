@@ -1,5 +1,10 @@
 const UNMOUNTED = 'react-native-google-maps: the map was unmounted';
 
+/** What a command gets when the map unmounts before or while it runs, with the native code. */
+export function unmountedError(): Error {
+  return Object.assign(new Error(UNMOUNTED), { code: 'ERR_MAP_UNMOUNTED' });
+}
+
 /**
  * The gate ref commands wait behind until the map is ready. Closing it (unmount) rejects everyone
  * waiting and everyone who asks afterwards, so no consumer `await` hangs on a map that is gone.
@@ -12,7 +17,7 @@ export class Ready {
   private pending = createPending();
 
   get promise(): Promise<void> {
-    return this.closed ? Promise.reject(new Error(UNMOUNTED)) : this.pending.promise;
+    return this.closed ? Promise.reject(unmountedError()) : this.pending.promise;
   }
 
   resolve() {
@@ -22,7 +27,7 @@ export class Ready {
 
   close() {
     this.closed = true;
-    this.pending.reject(new Error(UNMOUNTED));
+    this.pending.reject(unmountedError());
   }
 
   reopen() {

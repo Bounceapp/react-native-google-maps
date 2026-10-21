@@ -64,11 +64,95 @@ describe('Differ', () => {
   });
 
   it('does not reconvert an item it has already seen', () => {
-    const { differ, toWire } = setup();
-    const item = { id: 'a', value: 1 };
-    differ.next([item]);
-    differ.next([item]);
-    expect(toWire).toHaveBeenCalledTimes(1);
+    // In development it converts again to check for in-place edits; this is about production.
+    const dev = __DEV__;
+    (globalThis as { __DEV__: boolean }).__DEV__ = false;
+    try {
+      const { differ, toWire } = setup();
+      const item = { id: 'a', value: 1 };
+      differ.next([item]);
+      differ.next([item]);
+      expect(toWire).toHaveBeenCalledTimes(1);
+    } finally {
+      (globalThis as { __DEV__: boolean }).__DEV__ = dev;
+    }
+  });
+
+  it('misses an item changed in place, and warns once in development', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { differ } = setup();
+    const a = { id: 'a', value: 1 };
+    const b = { id: 'b', value: 1 };
+    differ.next([a, b]);
+    a.value = 2;
+    b.value = 2;
+    expect(isEmptyDiff(differ.next([a, b]))).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"a" was changed in place'));
+    // A new object is the way to change an item.
+    expect(differ.next([{ ...a }, b]).upserts).toEqual([{ id: 'a', value: 2, converted: true }]);
+    warn.mockRestore();
+  });
+
+  describe('invalidate (native rejected a diff)', () => {
+    it('re-sends every item on the next call, changed or not', () => {
+      const { differ } = setup();
+      differ.next([
+        { id: 'a', value: 1 },
+        { id: 'b', value: 1 },
+      ]);
+      const failed = differ.next([
+        { id: 'a', value: 1 },
+        { id: 'b', value: 2 },
+      ]);
+      differ.invalidate(failed);
+      const next = differ.next([
+        { id: 'a', value: 1 },
+        { id: 'b', value: 2 },
+      ]);
+      expect(next.upserts.map((w) => w.id)).toEqual(['a', 'b']);
+      expect(next.removes).toEqual([]);
+      // And then it is back to sending only changes.
+      expect(
+        isEmptyDiff(
+          differ.next([
+            { id: 'a', value: 1 },
+            { id: 'b', value: 2 },
+          ])
+        )
+      ).toBe(true);
+    });
+
+    it('removes again what the failed diff removed, if it is still gone', () => {
+      const { differ } = setup();
+      differ.next([
+        { id: 'a', value: 1 },
+        { id: 'b', value: 1 },
+        { id: 'c', value: 1 },
+      ]);
+      const failed = differ.next([{ id: 'a', value: 1 }]);
+      expect(failed.removes).toEqual(['b', 'c']);
+      differ.invalidate(failed);
+      const next = differ.next([
+        { id: 'a', value: 1 },
+        { id: 'c', value: 1 },
+      ]);
+      expect(next.upserts.map((w) => w.id)).toEqual(['a', 'c']);
+      expect(next.removes).toEqual(['b']);
+    });
+
+    it('covers diffs sent after the failed one', () => {
+      // Calls are async: a later diff can go out before the failed one is reported.
+      const { differ } = setup();
+      differ.next([{ id: 'a', value: 1 }]);
+      const failed = differ.next([{ id: 'b', value: 1 }]);
+      differ.next([{ id: 'c', value: 1 }]);
+      differ.invalidate(failed);
+      expect(differ.next([{ id: 'c', value: 1 }])).toEqual({
+        upserts: [{ id: 'c', value: 1, converted: true }],
+        removes: ['a'],
+      });
+    });
   });
 
   it('keeps the last item when ids repeat, and warns', () => {

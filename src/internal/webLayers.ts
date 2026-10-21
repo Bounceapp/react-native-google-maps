@@ -90,6 +90,8 @@ function image(data: WireMarker): HTMLImageElement {
   img.draggable = false;
   if (data.icon!.width) img.width = data.icon!.width;
   if (data.icon!.height) img.height = data.icon!.height;
+  // Like the native SDKs here: no broken-image placeholder for an icon that can't be loaded.
+  img.addEventListener('error', () => (img.style.visibility = 'hidden'));
   return img;
 }
 

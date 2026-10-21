@@ -130,6 +130,15 @@ describe('WebMarkerLayer (advanced markers)', () => {
     expect((created[0].content as HTMLImageElement).src).toBe('https://x/focused.png');
   });
 
+  it('hides an icon that fails to load instead of a broken-image placeholder', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire()], []);
+    const img = created[0].content as HTMLImageElement;
+    expect(img.style.visibility).toBe('');
+    img.dispatchEvent(new Event('error'));
+    expect(img.style.visibility).toBe('hidden');
+  });
+
   it('maps collisionBehavior, required by default', () => {
     const layer = new WebMarkerLayer(map, jest.fn());
     layer.apply([wire()], []);

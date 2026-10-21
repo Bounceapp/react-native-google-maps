@@ -253,6 +253,7 @@ those today, react-native-maps is the better choice.
 |---|---|---|---|
 | `padding` | SDK padding | SDK padding | only used by `fitBounds` |
 | `tappable: false` | tap falls through | tap falls through | not clickable |
+| Icon that can't be loaded | marker hidden, or keeps its previous icon | same | image hidden |
 | `liteMode` | ✅ | – | – |
 | `zoomControlsEnabled` | ✅ | – | ✅ |
 | `zoomControlsPosition` | – (bottom right) | – | ✅ |

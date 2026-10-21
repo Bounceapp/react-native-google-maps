@@ -309,7 +309,10 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       guard let self, let marker else { return }
       // The marker may have been removed, or given another icon, while this one loaded.
       guard markers.handle(id) === marker, markers.data(id)?.icon?.key == icon.key else { return }
-      if let image { marker.icon = image }
+      // An icon that can't be loaded leaves the marker as it was: off the map if it is new (never
+      // the default pin), on its previous icon if it had one.
+      guard let image else { return }
+      marker.icon = image
       marker.map = mapView
     }
   }

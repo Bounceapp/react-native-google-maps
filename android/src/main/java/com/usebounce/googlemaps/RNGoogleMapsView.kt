@@ -467,10 +467,11 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       // The marker may have been removed, or given another icon, while this one loaded.
       if (markers.handle(id) !== marker) return@launch
       if (markers.data(id)?.icon?.let(IconLoader::key) != IconLoader.key(icon)) return@launch
-      if (loaded != null) {
-        marker.setIcon(loaded.descriptor)
-        (marker.tag as? MarkerTag)?.iconSize = loaded.width to loaded.height
-      }
+      // An icon that can't be loaded leaves the marker as it was: hidden if it is new (never the
+      // default pin), on its previous icon if it had one.
+      if (loaded == null) return@launch
+      marker.setIcon(loaded.descriptor)
+      (marker.tag as? MarkerTag)?.iconSize = loaded.width to loaded.height
       marker.isVisible = true
     }
   }

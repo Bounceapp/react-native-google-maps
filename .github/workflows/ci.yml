@@ -198,7 +198,11 @@ jobs:
           # A phone-sized screen. The default device is 320×640, where the example's button panel
           # covers half the map and the flows' markers end up underneath it.
           profile: pixel_7
+          # The google_apis image's setup app often hangs on a CI first boot, and its "isn't
+          # responding" dialog then covers the app under test: switch it off, and hide such dialogs.
           script: |
+            adb shell pm disable-user --user 0 com.google.android.googlesdksetup || true
+            adb shell settings put global hide_error_dialogs 1
             adb install app-release.apk
             npm run e2e:native
       - uses: actions/upload-artifact@v4
@@ -229,7 +233,11 @@ jobs:
           # A phone-sized screen. The default device is 320×640, where the example's button panel
           # covers half the map and the flows' markers end up underneath it.
           profile: pixel_7
+          # The google_apis image's setup app often hangs on a CI first boot, and its "isn't
+          # responding" dialog then covers the app under test: switch it off, and hide such dialogs.
           script: |
+            adb shell pm disable-user --user 0 com.google.android.googlesdksetup || true
+            adb shell settings put global hide_error_dialogs 1
             adb install app-release.apk
             ADB=adb npm run e2e:memory:android
       - uses: actions/upload-artifact@v4

@@ -403,7 +403,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   fun applyCircles(diff: CircleDiffRecord) = circles.apply(diff.upserts, diff.removes)
 
   private fun createMarker(data: MarkerRecord): Marker {
-    val icon = data.icon?.let(IconLoader::cached)
+    val icon = data.icon?.let { IconLoader.cached(it, density) }
     val options = MarkerOptions()
       .position(LatLng(data.latitude, data.longitude))
       .anchor(data.anchorX.toFloat(), data.anchorY.toFloat())
@@ -414,11 +414,11 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       .title(data.accessibilityLabel)
       // Hidden until its icon is loaded, so the default red pin never flashes.
       .visible(data.icon == null || icon != null)
-    icon?.let(options::icon)
+    icon?.let { options.icon(it.descriptor) }
 
     val marker = requireMap().addMarker(options)
       ?: error("GoogleMap.addMarker returned null")
-    marker.tag = MarkerTag(data.id).apply { iconSize = data.icon?.let(IconLoader::size) }
+    marker.tag = MarkerTag(data.id).apply { iconSize = icon?.let { it.width to it.height } }
     if (data.icon != null && icon == null) loadIcon(marker, data.id, data.icon!!)
     return marker
   }
@@ -444,10 +444,10 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
         (marker.tag as? MarkerTag)?.iconSize = null
         marker.isVisible = true
       } else {
-        val cached = IconLoader.cached(nextIcon)
+        val cached = IconLoader.cached(nextIcon, density)
         if (cached != null) {
-          marker.setIcon(cached)
-          (marker.tag as? MarkerTag)?.iconSize = IconLoader.size(nextIcon)
+          marker.setIcon(cached.descriptor)
+          (marker.tag as? MarkerTag)?.iconSize = cached.width to cached.height
           // It may still be hidden, waiting for an icon that never came: the load sees it's out of
           // date and leaves the marker alone.
           marker.isVisible = true
@@ -460,13 +460,16 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   private fun loadIcon(marker: Marker, id: String, icon: IconRecord) {
-    IconLoader.load(context, icon) { descriptor ->
+    // In the view's scope: dropping the view stops waiting at once, so a slow download can't keep
+    // it in memory. The load itself goes on for any other map that wants the same icon.
+    viewScope.launch {
+      val loaded = IconLoader.load(context, icon, density)
       // The marker may have been removed, or given another icon, while this one loaded.
-      if (markers.handle(id) !== marker) return@load
-      if (markers.data(id)?.icon?.let(IconLoader::key) != IconLoader.key(icon)) return@load
-      if (descriptor != null) {
-        marker.setIcon(descriptor)
-        (marker.tag as? MarkerTag)?.iconSize = IconLoader.size(icon)
+      if (markers.handle(id) !== marker) return@launch
+      if (markers.data(id)?.icon?.let(IconLoader::key) != IconLoader.key(icon)) return@launch
+      if (loaded != null) {
+        marker.setIcon(loaded.descriptor)
+        (marker.tag as? MarkerTag)?.iconSize = loaded.width to loaded.height
       }
       marker.isVisible = true
     }

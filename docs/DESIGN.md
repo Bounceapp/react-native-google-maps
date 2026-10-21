@@ -55,7 +55,10 @@ hierarchy that gets snapshotted to a bitmap and kept in sync, and that is the ma
 it is slow with hundreds of pins. Here markers are plain objects:
 
 - JS keeps the previous list, diffs it by `id` (shallow field compare) and sends **only
-  upserts and removes** to native in one call.
+  upserts and removes** to native in one call. Items are immutable, like React state: an object
+  seen before isn't converted again, so an edit in place goes unnoticed (dev builds warn).
+- If native rejects a call (one bad item fails the whole batch), JS no longer knows what native
+  holds, so the next change of that list re-sends every item and repeats the failed removes.
 - Native keeps `id → SDK marker`. It updates only the fields that changed and caches one
   bitmap per icon key, so 300 pins with three icon variants mean three decoded bitmaps.
 - Tapping a marker sends back only its `id`. The SDK's default info window and
@@ -100,7 +103,12 @@ The event carries that size, because `fitBounds` runs its maths in JS and React'
 event is not guaranteed to have arrived first.
 
 Unmounting closes the gate: ref commands still waiting, and any made afterwards, reject with
-"the map was unmounted" rather than hanging. The gate reopens if React re-runs the effects
+"the map was unmounted" rather than hanging. A camera animation already running natively is
+rejected the same way (`ERR_MAP_UNMOUNTED`) by the view as it goes: Android in `OnViewDestroys`,
+iOS in Fabric's `invalidate`, where it also stops the animation, since a running one keeps the
+map view alive until it ends and its CATransaction completion would only then resolve the promise.
+(E2E drivers on iOS wait for animations to end before they tap, so the flow that checks this has
+the app leave the screen itself.) The gate reopens if React re-runs the effects
 (strict mode), so the same component instance can go on to become ready.
 
 ## Native lifecycle (Android)

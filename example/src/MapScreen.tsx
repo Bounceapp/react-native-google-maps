@@ -11,6 +11,7 @@ import {
   type PolylineData,
 } from '@bounceapp/react-native-google-maps';
 
+import { lastAnimation } from './lastAnimation';
 import type { RootStackParamList } from './navigation';
 import { AREA, LISBON, makeStores, RADIUS } from './stores';
 
@@ -21,6 +22,9 @@ const PINS = {
 };
 
 const MAP_TYPES: MapType[] = ['normal', 'satellite', 'hybrid', 'terrain'];
+
+// TEST-NET-1 (RFC 5737): nothing answers there, so this icon stays loading until the timeout.
+const NEVER_LOADS = { uri: 'https://192.0.2.1/pin.png' };
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Map'>;
 
@@ -34,10 +38,34 @@ export function MapScreen({ navigation, route }: Props) {
   const [mapType, setMapType] = useState<MapType>('normal');
   const [status, setStatus] = useState('loading');
   const [lastEvent, setLastEvent] = useState('none');
+  // How the last slow animateCamera call settled; a gesture during it must not leave it hanging.
+  const [animation, setAnimation] = useState('idle');
+  // An extra pin created with an icon that never loads, then switched to a loaded one.
+  const [latePin, setLatePin] = useState<'loading' | 'loaded' | null>(null);
+
+  // An 8 s zoom-out whose outcome and timing land in the status line (and on the home screen,
+  // for a flow that leaves mid-animation). `interrupt` runs 500 ms in: E2E drivers wait for the
+  // app to be still before they tap, so an interruption has to come from here.
+  const slowZoom = async (interrupt?: () => void) => {
+    setAnimation('running');
+    lastAnimation.set('running');
+    const started = Date.now();
+    if (interrupt) setTimeout(interrupt, 500);
+    let outcome: string;
+    try {
+      const camera = await mapRef.current!.getCamera();
+      await mapRef.current!.animateCamera({ zoom: camera.zoom - 3 }, { duration: 8000 });
+      outcome = `done:${Date.now() - started}ms`;
+    } catch (e) {
+      outcome = `error:${(e as { code?: string }).code ?? String(e)}:${Date.now() - started}ms`;
+    }
+    setAnimation(outcome);
+    lastAnimation.set(outcome);
+  };
 
   const markers = useMemo<MarkerData[]>(
-    () =>
-      stores.map((store, i) => {
+    () => [
+      ...stores.map((store, i): MarkerData => {
         const focused = store.id === focusedId;
         return {
           id: store.id,
@@ -51,7 +79,20 @@ export function MapScreen({ navigation, route }: Props) {
           collisionBehavior: focused ? 'requiredAndHidesOptional' : undefined,
         };
       }),
-    [stores, focusedId]
+      ...(latePin
+        ? [
+            {
+              id: 'late',
+              coordinate: LISBON,
+              // The blue pin at its own size is already loaded: half the stores use it.
+              icon: latePin === 'loading' ? NEVER_LOADS : PINS.blue,
+              zIndex: 20,
+              accessibilityLabel: 'Late pin',
+            },
+          ]
+        : []),
+    ],
+    [stores, focusedId, latePin]
   );
 
   const polylines = useMemo<PolylineData[]>(
@@ -140,7 +181,7 @@ export function MapScreen({ navigation, route }: Props) {
 
       <View style={styles.panel}>
         <Text testID="status" style={styles.status}>
-          {`status:${status} markers:${markers.length} focused:${focusedId ?? '-'} event:${lastEvent} type:${mapType} shapes:${polygons.length + circles.length}`}
+          {`status:${status} markers:${markers.length} focused:${focusedId ?? '-'} event:${lastEvent} type:${mapType} shapes:${polygons.length + circles.length} animation:${animation}`}
         </Text>
         <View style={styles.row}>
           <Button
@@ -160,6 +201,19 @@ export function MapScreen({ navigation, route }: Props) {
               const camera = await mapRef.current!.getCamera();
               await mapRef.current!.animateCamera({ zoom: camera.zoom + 1 }, { duration: 300 });
             }}
+          />
+          <Button title="Slow zoom" testID="zoom-slow" onPress={() => slowZoom()} />
+          <Button
+            title="Slow zoom, back"
+            testID="zoom-slow-back"
+            onPress={() => slowZoom(() => navigation.goBack())}
+          />
+          <Button
+            title="Slow zoom, again"
+            testID="zoom-slow-again"
+            onPress={() =>
+              slowZoom(() => void mapRef.current!.animateCamera({ zoom: 13 }, { duration: 300 }))
+            }
           />
           <Button
             title="Shuffle 10%"
@@ -182,6 +236,14 @@ export function MapScreen({ navigation, route }: Props) {
             onPress={() =>
               setMapType((t) => MAP_TYPES[(MAP_TYPES.indexOf(t) + 1) % MAP_TYPES.length])
             }
+          />
+          <Button
+            title="Icon swap"
+            testID="late-pin"
+            onPress={() => {
+              setLatePin('loading');
+              setTimeout(() => setLatePin('loaded'), 1000);
+            }}
           />
           <Button
             title="Open focused"

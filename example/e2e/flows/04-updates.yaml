@@ -10,9 +10,19 @@ name: Marker and polyline updates apply without losing markers
 - tapOn:
     id: route
 - assertVisible: "Hide route"
+# The route runs through the first stores, so this updates its points.
+- tapOn:
+    id: shuffle
 - tapOn:
     id: route
 - assertVisible:
     text: ".*markers:300.*"
 - assertVisible: "Store 0"
 - assertVisible: "Store 299"
+# A pin created with an icon that is still loading, then switched to one that is already loaded,
+# must show up. It used to stay hidden for good.
+- tapOn:
+    id: late-pin
+- extendedWaitUntil:
+    visible: "Late pin"
+    timeout: 5000

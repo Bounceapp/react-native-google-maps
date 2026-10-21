@@ -1,6 +1,7 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.0
 // Unit tests for the SDK-free parts of the iOS implementation. Run with `swift test` in ios/.
-// The library itself ships through CocoaPods (RNGoogleMaps.podspec); this package is test-only.
+// The library itself ships through CocoaPods (RNGoogleMaps.podspec); this package is test-only,
+// but it compiles in the same Swift 6 language mode as the podspec so the checks match.
 import PackageDescription
 
 let package = Package(
@@ -13,5 +14,6 @@ let package = Package(
       name: "RNGoogleMaps", path: ".", exclude: ["GoogleMaps", "scripts"],
       sources: ["FeatureLayer.swift", "Geometry.swift"]),
     .testTarget(name: "RNGoogleMapsTests", dependencies: ["RNGoogleMaps"], path: "Tests"),
-  ]
+  ],
+  swiftLanguageModes: [.v6]
 )

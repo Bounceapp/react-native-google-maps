@@ -225,6 +225,10 @@ job checks the PR title and every commit the PR adds.
   `fix(android): show a marker switched from a loading icon to a cached one`.
 - Reference the issue in the body (`Closes #12`), not in the title.
 - Merge commits (`Merge branch 'main' into …`) are fine; commitlint skips them.
+- `main` only takes squash-merged PRs whose required CI checks pass (the "main: PRs with green
+  CI" ruleset). Repo admins can push to `main` directly, but only for a hotfix: a conventional
+  `fix(...)` commit, then check the CI run the push starts on `main`, and open a follow-up PR or
+  issue for anything that still needs review.
 
 ## Before you finish
 

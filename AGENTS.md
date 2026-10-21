@@ -168,6 +168,9 @@ installed side by side.
 - **Don't call native view functions before `onMapReady`.** On Android, Fabric mounts the native
   view after the JS commit, so even `useLayoutEffect` can run first (`ERR_VIEW_NOT_FOUND`).
   `GoogleMap.tsx` holds diffs and ref commands until ready. Keep it that way.
+- **Don't call `MapView` lifecycle methods from Fabric's drop of the view** on Android. It runs
+  inside a `Choreographer` frame callback, and `onPause`/`onStop`/`onDestroy` there can leak the
+  whole `MapView` through the SDK's renderer (an SDK bug). `destroy()` posts them; keep it so.
 - **Never call `MapView.onCreate` twice** on Android. That is the CVR-13531 leak. All lifecycle
   changes go through `MapLifecycle` and its tests.
 - **Provide the iOS API key in `RNGoogleMapsView.createMap`, not in a module `OnCreate`.** A module's

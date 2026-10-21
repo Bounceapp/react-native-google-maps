@@ -9,7 +9,31 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
+  # Whether a PR touches anything besides docs. The native and E2E jobs skip themselves when it
+  # doesn't (a skipped job counts as passed for the required checks). Pushes to main run all.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' }}
+    steps:
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v3
+        with:
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!**/*.md'
+              - '!docs/**'
+              - '!LICENSE'
+
   js:
     name: JS (typecheck, lint, unit)
     runs-on: ubuntu-latest
@@ -25,6 +49,8 @@ jobs:
 
   ios-unit:
     name: iOS unit (SwiftPM)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +59,8 @@ jobs:
 
   android-unit:
     name: Android unit (JUnit)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,17 +68,20 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
+      # Keeps Gradle's dependencies and build cache between runs (written on main, read on PRs).
+      - uses: gradle/actions/setup-gradle@v4
       - run: npm ci && npm ci --prefix example
       - run: npx expo prebuild --platform android --no-install
         working-directory: example
         env: { CI: 1 }
-      - run: ./gradlew :bounceapp-react-native-google-maps:testDebugUnitTest :bounceapp-react-native-google-maps:lintDebug
+      - run: ./gradlew --build-cache :bounceapp-react-native-google-maps:testDebugUnitTest :bounceapp-react-native-google-maps:lintDebug
         working-directory: example/android
 
   web-e2e:
     name: Web E2E (Playwright)
     runs-on: ubuntu-latest
-    if: ${{ vars.HAS_MAPS_KEYS == 'true' }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && vars.HAS_MAPS_KEYS == 'true'
     env:
       EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY: ${{ secrets.GOOGLE_MAPS_WEB_API_KEY }}
       EXPO_PUBLIC_GOOGLE_MAPS_WEB_MAP_ID: DEMO_MAP_ID
@@ -70,7 +101,8 @@ jobs:
   ios-e2e:
     name: iOS E2E (Maestro)
     runs-on: macos-15
-    if: ${{ vars.HAS_MAPS_KEYS == 'true' }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && vars.HAS_MAPS_KEYS == 'true'
     timeout-minutes: 60
     env:
       GOOGLE_MAPS_IOS_API_KEY: ${{ secrets.GOOGLE_MAPS_IOS_API_KEY }}
@@ -110,11 +142,14 @@ jobs:
         if: failure()
         with: { name: maestro-ios, path: ~/.maestro/tests }
 
-  android-e2e:
-    name: Android E2E + memory (Maestro)
+  # Android E2E in three jobs: the APK is built once, then the Maestro flows and the memory script
+  # run in parallel, each on its own emulator.
+  android-build:
+    name: Android build
     runs-on: ubuntu-latest
-    if: ${{ vars.HAS_MAPS_KEYS == 'true' }}
-    timeout-minutes: 60
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && vars.HAS_MAPS_KEYS == 'true'
+    timeout-minutes: 45
     env:
       GOOGLE_MAPS_ANDROID_API_KEY: ${{ secrets.GOOGLE_MAPS_ANDROID_API_KEY }}
     steps:
@@ -123,25 +158,74 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
+      # Keeps Gradle's dependencies and build cache between runs (written on main, read on PRs).
+      - uses: gradle/actions/setup-gradle@v4
       - run: npm ci && npm ci --prefix example
+      # Release build: the JS bundle is embedded, so no Metro server is needed on the runner. Only
+      # for the emulator's x86_64: React Native's C++ for all four ABIs is most of the build time.
+      - run: >
+          npx expo prebuild --platform android && cd android &&
+          ./gradlew --build-cache :app:assembleRelease -PreactNativeArchitectures=x86_64
+        working-directory: example
+        env: { CI: 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: example/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 1
+
+  android-e2e:
+    name: Android E2E (Maestro)
+    runs-on: ubuntu-latest
+    needs: android-build
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: android-apk }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
       - run: curl -fsSL "https://get.maestro.mobile.dev" | bash && echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      # Release build: the JS bundle is embedded, so no Metro server is needed on the runner.
-      - run: npx expo prebuild --platform android && cd android && ./gradlew :app:assembleRelease
-        working-directory: example
-        env: { CI: 1 }
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           arch: x86_64
           target: google_apis
           script: |
-            adb install example/android/app/build/outputs/apk/release/app-release.apk
+            adb install app-release.apk
             npm run e2e:native
-            ADB=adb npm run e2e:memory:android
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: maestro-android, path: ~/.maestro/tests }
+
+  android-memory:
+    name: Android memory
+    runs-on: ubuntu-latest
+    needs: android-build
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: android-apk }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: curl -fsSL "https://get.maestro.mobile.dev" | bash && echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb install app-release.apk
+            ADB=adb npm run e2e:memory:android
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: maestro-android-memory, path: ~/.maestro/tests }

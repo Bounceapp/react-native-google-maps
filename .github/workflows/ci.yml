@@ -195,6 +195,9 @@ jobs:
           api-level: 35
           arch: x86_64
           target: google_apis
+          # A phone-sized screen. The default device is 320×640, where the example's button panel
+          # covers half the map and the flows' markers end up underneath it.
+          profile: pixel_7
           script: |
             adb install app-release.apk
             npm run e2e:native
@@ -223,6 +226,9 @@ jobs:
           api-level: 35
           arch: x86_64
           target: google_apis
+          # A phone-sized screen. The default device is 320×640, where the example's button panel
+          # covers half the map and the flows' markers end up underneath it.
+          profile: pixel_7
           script: |
             adb install app-release.apk
             ADB=adb npm run e2e:memory:android

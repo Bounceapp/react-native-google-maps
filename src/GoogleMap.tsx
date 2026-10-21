@@ -12,6 +12,7 @@ import type { LayoutChangeEvent, NativeSyntheticEvent, ViewProps } from 'react-n
 
 import { Differ, isEmptyDiff } from './internal/diff';
 import { fitBounds } from './internal/fitBounds';
+import { warnIfUnknownMapType } from './internal/mapType';
 import { Ready } from './internal/ready';
 import {
   toWireCircle,
@@ -130,7 +131,12 @@ export function GoogleMap({
   ) => {
     if (!ready.settled || !nativeRef.current) return;
     const diff = differ.next(items);
-    if (!isEmptyDiff(diff)) apply(nativeRef.current, diff).catch(warn);
+    if (isEmptyDiff(diff)) return;
+    apply(nativeRef.current, diff).catch((error: unknown) => {
+      // One bad item fails the whole batch, so the rest of it may be missing on native too.
+      differ.invalidate(diff);
+      warn(error);
+    });
   };
   const syncMarkers = () =>
     sync(markerDiffer, latest.current.markers, (n, diff) => n.applyMarkers(diff));
@@ -189,6 +195,8 @@ export function GoogleMap({
     }),
     []
   );
+
+  useEffect(() => warnIfUnknownMapType(props.mapType), [props.mapType]);
 
   const mapStyleJson = useMemo(() => (mapStyle ? JSON.stringify(mapStyle) : undefined), [mapStyle]);
 

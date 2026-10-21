@@ -74,4 +74,13 @@ class MarkerHitTestTest {
     assertFalse(pin.contains(70f, 100f))
     assertFalse(pin.contains(100f, 70f))
   }
+
+  @Test fun `the tap goes to the topmost hit, else a tappable SDK choice, else the map`() {
+    val tappable = { id: String -> id != "untappable" }
+    assertEquals("hit", tapTarget(hit = "hit", sdkChoice = "untappable", tappable))
+    // No recorded touch, or nothing of ours under it.
+    assertEquals("sdk", tapTarget(hit = null, sdkChoice = "sdk", tappable))
+    assertNull(tapTarget(hit = null, sdkChoice = "untappable", tappable))
+    assertNull(tapTarget(hit = null, sdkChoice = null, tappable))
+  }
 }

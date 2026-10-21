@@ -43,7 +43,10 @@ export type MarkerData = {
   coordinate: LatLng;
   /** Defaults to the SDK's standard pin. */
   icon?: ImageSourcePropType;
-  /** Icon size in dp/pt. Defaults to the image's intrinsic size. */
+  /**
+   * Icon size in dp/pt. Defaults to the image's intrinsic size, kept to 256 dp/pt on its longest
+   * side. Native decodes straight to this size, so a large image costs its icon's bitmap, not its own.
+   */
   iconSize?: { width: number; height: number };
   anchor?: Anchor;
   zIndex?: number;
@@ -51,7 +54,10 @@ export type MarkerData = {
   opacity?: number;
   /** Degrees clockwise. */
   rotation?: number;
-  /** Lie flat against the map so it rotates and tilts with it. */
+  /**
+   * Lie flat against the map so it rotates and tilts with it. Taps on it are hit-tested as if the
+   * map weren't tilted, so on a tilted map its tap area is approximate.
+   */
   flat?: boolean;
   /** When false, taps fall through to whatever is underneath. Defaults to true. */
   tappable?: boolean;
@@ -129,6 +135,11 @@ export type GoogleMapProps = {
   testID?: string;
   /** Applied once, when the map is created. Move the camera afterwards through the ref. */
   initialCamera: Camera;
+  /**
+   * Diffed by `id` on every change, so the array can be rebuilt on each render. Items are treated
+   * as immutable, like React state: to change one, pass a new object, not the old one edited in
+   * place. The same goes for `polylines`, `polygons` and `circles`.
+   */
   markers?: MarkerData[];
   polylines?: PolylineData[];
   /** Not tappable: taps go to the map (`onPress`) or to markers. */
@@ -188,7 +199,11 @@ export type FitBoundsOptions = {
 };
 
 export type GoogleMapRef = {
-  /** Fields left out keep their current value. */
+  /**
+   * Fields left out keep their current value. Resolves when the animation ends or a later command
+   * replaces it. A gesture meanwhile stops the animation on Android (the promise settles there);
+   * the iOS SDK animates on through it. Unmounting the map rejects it (`ERR_MAP_UNMOUNTED`).
+   */
   animateCamera: (camera: Partial<Camera>, options?: AnimateCameraOptions) => Promise<void>;
   fitBounds: (coordinates: LatLng[], options?: FitBoundsOptions) => Promise<void>;
   getCamera: () => Promise<Required<Camera>>;

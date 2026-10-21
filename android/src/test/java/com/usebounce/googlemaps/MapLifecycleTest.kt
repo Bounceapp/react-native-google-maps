@@ -1,7 +1,9 @@
 package com.usebounce.googlemaps
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class MapLifecycleTest {
   private class Recorder : MapLifecycle.Target {
@@ -47,20 +49,106 @@ class MapLifecycleTest {
     assertEquals(MapLifecycle.State.CREATED, lifecycle.state)
   }
 
-  @Test fun `backgrounding stops an attached map and foregrounding resumes it`() {
+  @Test fun `a stopped host stops an attached map and a resumed host resumes it`() {
     lifecycle.create()
     lifecycle.setAttached(true)
     target.calls.clear()
-    lifecycle.setForeground(false)
-    lifecycle.setForeground(true)
+    lifecycle.setHost(MapLifecycle.State.CREATED)
+    lifecycle.setHost(MapLifecycle.State.RESUMED)
     assertEquals(listOf("pause", "stop", "start", "resume"), target.calls)
   }
 
-  @Test fun `foregrounding a detached map keeps it stopped`() {
+  @Test fun `a paused host pauses the map without stopping it`() {
+    // A permission dialog, an in-app review sheet or multi-window: the map is still visible.
     lifecycle.create()
-    lifecycle.setForeground(false)
-    lifecycle.setForeground(true)
+    lifecycle.setAttached(true)
+    target.calls.clear()
+    lifecycle.setHost(MapLifecycle.State.STARTED)
+    assertEquals(MapLifecycle.State.STARTED, lifecycle.state)
+    lifecycle.setHost(MapLifecycle.State.RESUMED)
+    assertEquals(listOf("pause", "resume"), target.calls)
+  }
+
+  @Test fun `attaching while the host is stopped keeps the map created`() {
+    lifecycle.create()
+    lifecycle.setHost(MapLifecycle.State.CREATED)
+    lifecycle.setAttached(true)
     assertEquals(listOf("create"), target.calls)
+  }
+
+  @Test fun `resuming the host of a detached map keeps it stopped`() {
+    lifecycle.create()
+    lifecycle.setHost(MapLifecycle.State.CREATED)
+    lifecycle.setHost(MapLifecycle.State.RESUMED)
+    assertEquals(listOf("create"), target.calls)
+  }
+
+  @Test fun `host stopped, view detached, host resumed`() {
+    lifecycle.create()
+    lifecycle.setAttached(true)
+    target.calls.clear()
+    lifecycle.setHost(MapLifecycle.State.CREATED)
+    lifecycle.setAttached(false)
+    lifecycle.setHost(MapLifecycle.State.RESUMED)
+    assertEquals(listOf("pause", "stop"), target.calls)
+  }
+
+  @Test fun `destroy from a stopped host only destroys`() {
+    lifecycle.create()
+    lifecycle.setAttached(true)
+    lifecycle.setHost(MapLifecycle.State.CREATED)
+    target.calls.clear()
+    lifecycle.destroy()
+    assertEquals(listOf("destroy"), target.calls)
+  }
+
+  @Test(expected = IllegalArgumentException::class)
+  fun `only Activity states are host states`() {
+    lifecycle.setHost(MapLifecycle.State.DESTROYED)
+  }
+
+  @Test fun `random event sequences only make valid MapView calls`() {
+    val random = Random(13531)
+    val hostStates = listOf(MapLifecycle.State.CREATED, MapLifecycle.State.STARTED, MapLifecycle.State.RESUMED)
+    repeat(500) {
+      val target = Recorder()
+      val lifecycle = MapLifecycle(target)
+      repeat(40) {
+        when (random.nextInt(10)) {
+          0 -> lifecycle.create()
+          1, 2, 3 -> lifecycle.setAttached(random.nextBoolean())
+          4, 5, 6, 7, 8 -> lifecycle.setHost(hostStates.random(random))
+          else -> if (random.nextInt(4) == 0) lifecycle.destroy()
+        }
+      }
+      lifecycle.destroy()
+      assertValidMapViewCalls(target.calls)
+    }
+  }
+
+  /** Replays the calls against MapView's own lifecycle: each must be legal from where it is. */
+  private fun assertValidMapViewCalls(calls: List<String>) {
+    var state = "none"
+    for (call in calls) {
+      val from = when (call) {
+        "create" -> "none"
+        "start" -> "created"
+        "resume" -> "started"
+        "pause" -> "resumed"
+        "stop" -> "started"
+        "destroy" -> "created"
+        else -> error(call)
+      }
+      assertEquals("$call from $state in $calls", from, state)
+      state = when (call) {
+        "create", "stop" -> "created"
+        "start", "pause" -> "started"
+        "resume" -> "resumed"
+        else -> "destroyed"
+      }
+    }
+    assertTrue("onCreate at most once: $calls", calls.count { it == "create" } <= 1)
+    assertTrue("ends destroyed if created: $calls", "create" !in calls || state == "destroyed")
   }
 
   @Test fun `destroy unwinds a resumed map`() {

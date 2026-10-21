@@ -191,8 +191,9 @@ only paused and resumed on detach and re-attach. Re-creating it on every re-atta
 ~4 MB renderer each time in the app this replaced. A memory regression test pushes and pops a
 300-marker map in a loop and fails if the heap keeps growing.
 
-**SDK bugs are fixed, not passed on.** Neither native SDK respects `zIndex` when overlapping
-markers are tapped. react-native-google-maps resolves the tap itself, so the marker drawn on top gets it.
+**SDK bugs are fixed, not passed on.** Both native SDKs can give a tap to the wrong one of
+overlapping markers: a focused pin raised above its neighbours loses the tap to one underneath.
+react-native-google-maps resolves the tap itself, so the marker drawn on top gets it.
 
 The reasoning behind each decision is in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -251,13 +252,14 @@ those today, react-native-maps is the better choice.
 | | Android | iOS | Web |
 |---|---|---|---|
 | `padding` | SDK padding | SDK padding | only used by `fitBounds` |
-| `tappable: false` | swallows the tap | tap falls through | not clickable |
+| `tappable: false` | tap falls through | tap falls through | not clickable |
 | `liteMode` | ✅ | – | – |
 | `zoomControlsEnabled` | ✅ | – | ✅ |
 | `zoomControlsPosition` | – (bottom right) | – | ✅ |
 | `showsUserLocation` | ✅ (needs permission) | ✅ (needs permission) | – |
 | `mapStyle` | ignored when `mapId` is set | same | same, and markers need a `mapId`, so a styled map with markers uses cloud styling |
 | `mapType` | ✅ | ✅ | ✅ (with a `mapId`, satellite and hybrid switch to raster rendering and take a moment to load) |
+| `animateCamera` during a gesture | the gesture stops it and the promise settles | the SDK animates on; the promise settles at the end | not measured |
 | Marker `anchor` | ✅ | ✅ | needs a known icon size: `iconSize`, a `require()`d image, or `{ uri, width, height }` |
 | Markers | `Marker` | `GMSMarker` | `AdvancedMarkerElement`, needs `mapId` (the legacy `google.maps.Marker` is deprecated and not used) |
 | Marker `rotation` | ✅ | ✅ | ✅ |

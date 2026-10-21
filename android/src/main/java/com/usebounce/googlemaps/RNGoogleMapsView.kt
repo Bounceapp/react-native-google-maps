@@ -5,8 +5,16 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Point
-import android.os.Process
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
+import android.view.View
+import androidx.annotation.MainThread
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.GoogleMapOptions
@@ -14,24 +22,29 @@ import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.Circle
 import com.google.android.gms.maps.model.CircleOptions
-import com.google.android.gms.maps.model.Dash
-import com.google.android.gms.maps.model.Gap
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
-import com.google.android.gms.maps.model.PatternItem
 import com.google.android.gms.maps.model.Polygon
 import com.google.android.gms.maps.model.PolygonOptions
 import com.google.android.gms.maps.model.Polyline
 import com.google.android.gms.maps.model.PolylineOptions
 import expo.modules.kotlin.AppContext
-import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.util.Collections
 import java.util.WeakHashMap
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 @SuppressLint("ViewConstructor")
 class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
@@ -44,7 +57,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   var mapId: String? = null
   var liteMode = false
   var mapStyle: String? = null
-  var mapType: String? = null
+  var mapType = MapType.NORMAL
   var padding: InsetsRecord? = null
   var minZoom: Double? = null
   var maxZoom: Double? = null
@@ -64,11 +77,16 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private var mapView: MapView? = null
   private var map: GoogleMap? = null
   private val density = resources.displayMetrics.density
-  private var readySent = false
   private var applied = AppliedProps()
   private var lastMoveWasGesture = false
   private var touchX = Float.NaN
   private var touchY = Float.NaN
+
+  /** Set in [destroy]; the MapView itself is torn down a moment later (see there). */
+  private var dropped = false
+
+  /** Work tied to this map. Cancelled in [destroy], so nothing it waits on keeps the view alive. */
+  private val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   private val lifecycle = MapLifecycle(object : MapLifecycle.Target {
     override fun onCreate() { mapView?.onCreate(null) }
@@ -89,33 +107,47 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private val polylines = FeatureLayer<PolylineRecord, Polyline>(
     idOf = { it.id },
     create = { requireMap().addPolyline(polylineOptions(it)) },
-    update = { handle, _, next -> updatePolyline(handle, next) },
+    update = ::updatePolyline,
     remove = { it.remove() },
   )
 
   private val polygons = FeatureLayer<PolygonRecord, Polygon>(
     idOf = { it.id },
     create = { requireMap().addPolygon(polygonOptions(it)) },
-    update = { handle, _, next -> updatePolygon(handle, next) },
+    update = ::updatePolygon,
     remove = { it.remove() },
   )
 
   private val circles = FeatureLayer<CircleRecord, Circle>(
     idOf = { it.id },
     create = { requireMap().addCircle(circleOptions(it)) },
-    update = { handle, _, next -> updateCircle(handle, next) },
+    update = ::updateCircle,
     remove = { it.remove() },
   )
 
+  /** What hosts this view (see [observeHost]). Null while detached, or when nothing reports one. */
+  private var host: Lifecycle? = null
+  private var replayingHost = false
+  private val hostObserver = LifecycleEventObserver { _, event ->
+    if (replayingHost) return@LifecycleEventObserver
+    lifecycle.setHost(hostState(event.targetState))
+    // Not the end of the map: under react-native-screens the host is a Fragment's view lifecycle,
+    // which ends on every push while React Native keeps the view. The map is destroyed only when
+    // the view is dropped; on its next attach it follows the new owner.
+    if (event == Lifecycle.Event.ON_DESTROY) stopObservingHost()
+    // Location permission is usually granted in a dialog over the map, which pauses the host.
+    if (event == Lifecycle.Event.ON_RESUME) map?.let(::applyProps)
+  }
+
   init {
-    liveViews.add(this)
-    lifecycle.setForeground(isAppInForeground)
+    MapRegistry.add(this)
   }
 
   // region Lifecycle
 
   /** Creates the map on the first props batch, when the construction-only options are known. */
   fun onPropsUpdated() {
+    if (dropped) return
     if (mapView == null) {
       createMap()
     } else {
@@ -134,11 +166,16 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     mapView = view
     addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     lifecycle.create()
-    view.getMapAsync(::onMapReady)
+    viewScope.launch {
+      setUpMap(view.awaitMap())
+      // onMapReady promises that the camera and bounds are readable and that ref commands run at
+      // once. A ready map alone doesn't give that: the projection needs the view's size too.
+      awaitLaidOut()
+      dispatchMapReady()
+    }
   }
 
-  private fun onMapReady(map: GoogleMap) {
-    if (lifecycle.state == MapLifecycle.State.DESTROYED) return
+  private fun setUpMap(map: GoogleMap) {
     this.map = map
 
     map.uiSettings.isMyLocationButtonEnabled = false
@@ -160,21 +197,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     map.setOnCameraIdleListener { onCameraIdle(cameraEvent(map)) }
 
     applyProps(map)
-    sendReadyIfLaidOut()
   }
 
-  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-    super.onSizeChanged(w, h, oldw, oldh)
-    sendReadyIfLaidOut()
-  }
-
-  /**
-   * onMapReady promises that the camera and bounds are readable and that ref commands run at
-   * once. getMapAsync alone doesn't give that: the projection needs the view's size too.
-   */
-  private fun sendReadyIfLaidOut() {
-    if (readySent || map == null || width == 0 || height == 0) return
-    readySent = true
+  private fun dispatchMapReady() {
     // The size in dp, so JS can fit bounds before its own onLayout event arrives.
     onMapReady(mapOf("width" to width / density.toDouble(), "height" to height / density.toDouble()))
   }
@@ -194,8 +219,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
    * markers, so pick ourselves: the topmost tappable marker under the finger.
    */
   private fun markerAtTouch(map: GoogleMap, sdkChoice: String?): String? {
-    val fallback = sdkChoice?.takeIf { markers.data(it)?.tappable != false }
-    if (touchX.isNaN()) return fallback
+    val tappable = { id: String -> markers.data(id)?.tappable != false }
+    if (touchX.isNaN()) return tapTarget(hit = null, sdkChoice, tappable)
     val projection = map.projection
     val bearing = map.cameraPosition.bearing
     val boxes = markers.entries().mapNotNull { (data, marker) ->
@@ -216,7 +241,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       )
     }
     // Nothing of ours under the finger: the SDK hit-tests a slightly larger area than the icon.
-    return topmostHit(boxes, touchX, touchY, sdkChoice) ?: fallback
+    return tapTarget(topmostHit(boxes, touchX, touchY, sdkChoice), sdkChoice, tappable)
   }
 
   private fun touchCoordinate(map: GoogleMap): LatLng? =
@@ -227,6 +252,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
+    observeHost()
     lifecycle.setAttached(true)
   }
 
@@ -234,17 +260,55 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     super.onDetachedFromWindow()
     // React Native detaches and re-attaches views synchronously when it reparents them. Wait a
     // main-loop turn so those moves don't pause and resume the renderer.
-    post { if (!isAttachedToWindow) lifecycle.setAttached(false) }
+    post {
+      if (!isAttachedToWindow) {
+        lifecycle.setAttached(false)
+        stopObservingHost()
+      }
+    }
   }
 
-  fun setForeground(foreground: Boolean) = lifecycle.setForeground(foreground)
+  /**
+   * Follows the lifecycle of the window this view is in: the Activity, or a dialog (an RN `<Modal>`)
+   * when it has an owner, else the current Activity. With neither, the host counts as resumed.
+   * The map then pauses with the host and stops only when the host stops, as MapView expects.
+   */
+  private fun observeHost() {
+    val next = (findViewTreeLifecycleOwner() ?: appContext.currentActivity as? LifecycleOwner)?.lifecycle
+    if (next === host) return
+    stopObservingHost()
+    host = next
+    if (next != null) {
+      // addObserver replays every step up to the host's state (created, started, resumed). An
+      // attached map would follow them down and back up, so skip them and jump to the state.
+      replayingHost = true
+      next.addObserver(hostObserver)
+      replayingHost = false
+    }
+    lifecycle.setHost(next?.currentState?.let(::hostState) ?: MapLifecycle.State.RESUMED)
+  }
+
+  private fun hostState(state: Lifecycle.State) = when (state) {
+    Lifecycle.State.RESUMED -> MapLifecycle.State.RESUMED
+    Lifecycle.State.STARTED -> MapLifecycle.State.STARTED
+    else -> MapLifecycle.State.CREATED
+  }
+
+  private fun stopObservingHost() {
+    host?.removeObserver(hostObserver)
+    host = null
+  }
 
   fun onLowMemory() {
     mapView?.onLowMemory()
   }
 
   fun destroy() {
-    liveViews.remove(this)
+    if (dropped) return
+    dropped = true
+    viewScope.cancel()
+    MapRegistry.remove(this)
+    stopObservingHost()
     markers.clear()
     polylines.clear()
     polygons.clear()
@@ -257,9 +321,15 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       it.clear()
     }
     map = null
-    lifecycle.destroy()
-    mapView = null
-    removeAllViews()
+    // Fabric drops views from inside a Choreographer frame callback, and MapView.onPause/onStop/
+    // onDestroy called there can leave the SDK renderer's own frame callback queued for good,
+    // holding the whole MapView (play-services-maps 20.1.0, see docs/DESIGN.md). So tear the
+    // MapView down from a plain main-thread message instead.
+    Handler(Looper.getMainLooper()).post {
+      lifecycle.destroy()
+      mapView = null
+      removeAllViews()
+    }
   }
 
   // endregion
@@ -279,10 +349,10 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val next = AppliedProps(
       mapStyle = mapStyle,
       mapType = when (mapType) {
-        "satellite" -> GoogleMap.MAP_TYPE_SATELLITE
-        "hybrid" -> GoogleMap.MAP_TYPE_HYBRID
-        "terrain" -> GoogleMap.MAP_TYPE_TERRAIN
-        else -> GoogleMap.MAP_TYPE_NORMAL
+        MapType.NORMAL -> GoogleMap.MAP_TYPE_NORMAL
+        MapType.SATELLITE -> GoogleMap.MAP_TYPE_SATELLITE
+        MapType.HYBRID -> GoogleMap.MAP_TYPE_HYBRID
+        MapType.TERRAIN -> GoogleMap.MAP_TYPE_TERRAIN
       },
       padding = padding?.let { listOf(px(it.left), px(it.top), px(it.right), px(it.bottom)) } ?: listOf(0, 0, 0, 0),
       minZoom = minZoom,
@@ -317,7 +387,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   private fun hasLocationPermission(): Boolean =
     listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).any {
-      context.checkPermission(it, Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED
+      ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
 
   // endregion
@@ -405,18 +475,19 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private fun polylineOptions(data: PolylineRecord) = PolylineOptions()
     .addAll(points(data.coordinates))
     .color(argb(data.color))
-    .width(px(data.width).toFloat())
-    .pattern(pattern(data.dashPattern))
+    .width(pxF(data.width))
+    .pattern(pattern(data.dashPattern, density))
     .geodesic(data.geodesic)
     .zIndex(data.zIndex.toFloat())
 
-  private fun updatePolyline(polyline: Polyline, data: PolylineRecord) {
-    polyline.points = points(data.coordinates)
-    polyline.color = argb(data.color)
-    polyline.width = px(data.width).toFloat()
-    polyline.pattern = pattern(data.dashPattern)
-    polyline.isGeodesic = data.geodesic
-    polyline.zIndex = data.zIndex.toFloat()
+  // Sets only what changed: a new path makes the SDK copy and re-tessellate the whole line.
+  private fun updatePolyline(polyline: Polyline, previous: PolylineRecord, next: PolylineRecord) {
+    if (!previous.coordinates.contentEquals(next.coordinates)) polyline.points = points(next.coordinates)
+    if (previous.color != next.color) polyline.color = argb(next.color)
+    if (previous.width != next.width) polyline.width = pxF(next.width)
+    if (!previous.dashPattern.contentEquals(next.dashPattern)) polyline.pattern = pattern(next.dashPattern, density)
+    if (previous.geodesic != next.geodesic) polyline.isGeodesic = next.geodesic
+    if (previous.zIndex != next.zIndex) polyline.zIndex = next.zIndex.toFloat()
   }
 
   // Shapes aren't clickable (the SDK default), so taps reach the map's click listener.
@@ -425,18 +496,18 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     .apply { data.holes.forEach { addHole(points(it)) } }
     .fillColor(argb(data.fillColor))
     .strokeColor(argb(data.strokeColor))
-    .strokeWidth(px(data.strokeWidth).toFloat())
+    .strokeWidth(pxF(data.strokeWidth))
     .geodesic(data.geodesic)
     .zIndex(data.zIndex.toFloat())
 
-  private fun updatePolygon(polygon: Polygon, data: PolygonRecord) {
-    polygon.points = points(data.coordinates)
-    polygon.holes = data.holes.map(::points)
-    polygon.fillColor = argb(data.fillColor)
-    polygon.strokeColor = argb(data.strokeColor)
-    polygon.strokeWidth = px(data.strokeWidth).toFloat()
-    polygon.isGeodesic = data.geodesic
-    polygon.zIndex = data.zIndex.toFloat()
+  private fun updatePolygon(polygon: Polygon, previous: PolygonRecord, next: PolygonRecord) {
+    if (!previous.coordinates.contentEquals(next.coordinates)) polygon.points = points(next.coordinates)
+    if (!sameHoles(previous.holes, next.holes)) polygon.holes = next.holes.map(::points)
+    if (previous.fillColor != next.fillColor) polygon.fillColor = argb(next.fillColor)
+    if (previous.strokeColor != next.strokeColor) polygon.strokeColor = argb(next.strokeColor)
+    if (previous.strokeWidth != next.strokeWidth) polygon.strokeWidth = pxF(next.strokeWidth)
+    if (previous.geodesic != next.geodesic) polygon.isGeodesic = next.geodesic
+    if (previous.zIndex != next.zIndex) polygon.zIndex = next.zIndex.toFloat()
   }
 
   private fun circleOptions(data: CircleRecord) = CircleOptions()
@@ -444,50 +515,47 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     .radius(data.radius)
     .fillColor(argb(data.fillColor))
     .strokeColor(argb(data.strokeColor))
-    .strokeWidth(px(data.strokeWidth).toFloat())
+    .strokeWidth(pxF(data.strokeWidth))
     .zIndex(data.zIndex.toFloat())
 
-  private fun updateCircle(circle: Circle, data: CircleRecord) {
-    circle.center = LatLng(data.latitude, data.longitude)
-    circle.radius = data.radius
-    circle.fillColor = argb(data.fillColor)
-    circle.strokeColor = argb(data.strokeColor)
-    circle.strokeWidth = px(data.strokeWidth).toFloat()
-    circle.zIndex = data.zIndex.toFloat()
-  }
-
-  private fun argb(value: Double): Int = value.toLong().toInt()
-
-  private fun points(flat: DoubleArray): List<LatLng> =
-    List(flat.size / 2) { LatLng(flat[it * 2], flat[it * 2 + 1]) }
-
-  private fun pattern(dashes: DoubleArray): List<PatternItem>? {
-    if (dashes.isEmpty()) return null
-    return dashes.mapIndexed { i, length ->
-      if (i % 2 == 0) Dash(px(length).toFloat()) else Gap(px(length).toFloat())
+  private fun updateCircle(circle: Circle, previous: CircleRecord, next: CircleRecord) {
+    if (previous.latitude != next.latitude || previous.longitude != next.longitude) {
+      circle.center = LatLng(next.latitude, next.longitude)
     }
+    if (previous.radius != next.radius) circle.radius = next.radius
+    if (previous.fillColor != next.fillColor) circle.fillColor = argb(next.fillColor)
+    if (previous.strokeColor != next.strokeColor) circle.strokeColor = argb(next.strokeColor)
+    if (previous.strokeWidth != next.strokeWidth) circle.strokeWidth = pxF(next.strokeWidth)
+    if (previous.zIndex != next.zIndex) circle.zIndex = next.zIndex.toFloat()
   }
 
   // endregion
 
   // region Camera
 
-  fun animateCamera(camera: CameraRecord, duration: Double, promise: Promise) {
-    val map = this.map ?: return promise.reject(MapNotReadyException())
+  /** Returns when the camera arrives, or when a gesture or another command interrupts it. */
+  suspend fun animateCamera(camera: CameraRecord, duration: Double) {
+    val map = map ?: throw MapNotReadyException()
     val update = CameraUpdateFactory.newCameraPosition(cameraPosition(camera, map.cameraPosition))
-    when {
-      duration == 0.0 -> {
-        map.moveCamera(update)
-        promise.resolve(null)
-      }
-      else -> {
+    if (duration == 0.0) return map.moveCamera(update)
+    // A child of the view's scope, so dropping the view ends the call: nothing says the SDK calls
+    // onCancel when the map goes away mid-animation.
+    val animation = viewScope.async {
+      suspendCancellableCoroutine { continuation ->
         val callback = object : GoogleMap.CancelableCallback {
-          override fun onFinish() = promise.resolve(null)
-          override fun onCancel() = promise.resolve(null)
+          override fun onFinish() = continuation.resume(Unit)
+          override fun onCancel() = continuation.resume(Unit)
         }
         if (duration < 0) map.animateCamera(update, callback)
         else map.animateCamera(update, duration.toInt().coerceAtLeast(1), callback)
+        continuation.invokeOnCancellation { map.stopAnimation() }
       }
+    }
+    try {
+      animation.await()
+    } catch (e: CancellationException) {
+      if (animation.isCancelled && dropped) throw MapUnmountedException()
+      throw e
     }
   }
 
@@ -529,12 +597,29 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   private fun requireMap(): GoogleMap = map ?: throw MapNotReadyException()
 
-  private fun px(dp: Double): Int = (dp * density).toInt()
+  private fun px(dp: Double): Int = px(dp, density)
 
-  companion object {
-    /** Views that receive app foreground/background and low-memory events from the module. */
-    val liveViews: MutableSet<RNGoogleMapsView> = Collections.newSetFromMap(WeakHashMap())
-    var isAppInForeground = true
+  private fun pxF(dp: Double): Float = pxF(dp, density)
+}
+
+private suspend fun MapView.awaitMap(): GoogleMap =
+  suspendCancellableCoroutine { continuation -> getMapAsync { continuation.resume(it) } }
+
+private suspend fun View.awaitLaidOut() {
+  if (width > 0 && height > 0) return
+  suspendCancellableCoroutine { continuation ->
+    val listener = object : View.OnLayoutChangeListener {
+      override fun onLayoutChange(
+        view: View, left: Int, top: Int, right: Int, bottom: Int,
+        oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
+      ) {
+        if (view.width == 0 || view.height == 0) return
+        view.removeOnLayoutChangeListener(this)
+        continuation.resume(Unit)
+      }
+    }
+    addOnLayoutChangeListener(listener)
+    continuation.invokeOnCancellation { removeOnLayoutChangeListener(listener) }
   }
 }
 
@@ -542,6 +627,21 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 private class MarkerTag(val id: String) {
   var iconSize: Pair<Int, Int>? = null
 }
+
+/** The live map views, so the module can pass on low-memory events. */
+@MainThread
+internal object MapRegistry {
+  private val views: MutableSet<RNGoogleMapsView> = Collections.newSetFromMap(WeakHashMap())
+
+  fun add(view: RNGoogleMapsView) = views.add(view)
+
+  fun remove(view: RNGoogleMapsView) = views.remove(view)
+
+  fun onLowMemory() = views.toList().forEach { it.onLowMemory() }
+}
+
+/** A camera animation still running when the view was dropped. */
+class MapUnmountedException : CodedException("ERR_MAP_UNMOUNTED", "The map was unmounted", null)
 
 /** JS waits for onMapReady before calling view functions, so this only fires if a consumer bypasses it. */
 class MapNotReadyException : CodedException("ERR_MAP_NOT_READY", "The map is not ready", null)

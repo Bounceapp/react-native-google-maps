@@ -91,6 +91,33 @@ describe('GoogleMap (native)', () => {
     expect(mockNative.applyMarkers.mock.calls[1][0]).toEqual({ upserts: [], removes: ['a'] });
   });
 
+  it('re-sends everything after native rejects a diff, removals included', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { rerender } = await render(
+      <GoogleMap initialCamera={CAMERA} markers={[marker('a'), marker('b'), marker('c')]} />
+    );
+    await fire('onMapReady');
+    mockNative.applyMarkers.mockClear();
+
+    // E.g. untyped JS put a string where a number goes: Expo rejects the whole batch.
+    mockNative.applyMarkers.mockRejectedValueOnce(new Error('Cannot convert'));
+    await act(async () => {
+      await rerender(<GoogleMap initialCamera={CAMERA} markers={[marker('a', 5), marker('b')]} />);
+    });
+    expect(warn).toHaveBeenCalledWith('react-native-google-maps:', expect.any(Error));
+
+    await rerender(<GoogleMap initialCamera={CAMERA} markers={[marker('a', 6), marker('b')]} />);
+    expect(mockNative.applyMarkers).toHaveBeenCalledTimes(2);
+    expect(mockNative.applyMarkers.mock.calls[1][0]).toMatchObject({
+      upserts: [
+        { id: 'a', latitude: 6 },
+        { id: 'b', latitude: 1 },
+      ],
+      removes: ['c'],
+    });
+    warn.mockRestore();
+  });
+
   it('diffs polygons and circles like markers', async () => {
     const area = (fillColor: string) => ({
       id: 'area',
@@ -129,6 +156,15 @@ describe('GoogleMap (native)', () => {
   it('passes mapType through', async () => {
     await render(<GoogleMap initialCamera={CAMERA} mapType="satellite" />);
     expect(mockNative.props.mapType).toBe('satellite');
+  });
+
+  it('warns in development about an unknown mapType', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { rerender } = await render(<GoogleMap initialCamera={CAMERA} mapType="satellite" />);
+    expect(warn).not.toHaveBeenCalled();
+    await rerender(<GoogleMap initialCamera={CAMERA} mapType={'satelite' as never} />);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('unknown mapType "satelite"'));
+    warn.mockRestore();
   });
 
   it('still becomes ready when strict mode re-runs the effects', async () => {

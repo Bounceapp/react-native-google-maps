@@ -40,11 +40,13 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
+      # Keeps Gradle's dependencies and build cache between runs (written on main, read on PRs).
+      - uses: gradle/actions/setup-gradle@v4
       - run: npm ci && npm ci --prefix example
       - run: npx expo prebuild --platform android --no-install
         working-directory: example
         env: { CI: 1 }
-      - run: ./gradlew :bounceapp-react-native-google-maps:testDebugUnitTest :bounceapp-react-native-google-maps:lintDebug
+      - run: ./gradlew --build-cache :bounceapp-react-native-google-maps:testDebugUnitTest :bounceapp-react-native-google-maps:lintDebug
         working-directory: example/android
 
   web-e2e:
@@ -123,14 +125,19 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
+      # Keeps Gradle's dependencies and build cache between runs (written on main, read on PRs).
+      - uses: gradle/actions/setup-gradle@v4
       - run: npm ci && npm ci --prefix example
       - run: curl -fsSL "https://get.maestro.mobile.dev" | bash && echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      # Release build: the JS bundle is embedded, so no Metro server is needed on the runner.
-      - run: npx expo prebuild --platform android && cd android && ./gradlew :app:assembleRelease
+      # Release build: the JS bundle is embedded, so no Metro server is needed on the runner. Only
+      # for the emulator's x86_64: React Native's C++ for all four ABIs is most of the build time.
+      - run: >
+          npx expo prebuild --platform android && cd android &&
+          ./gradlew --build-cache :app:assembleRelease -PreactNativeArchitectures=x86_64
         working-directory: example
         env: { CI: 1 }
       - uses: reactivecircus/android-emulator-runner@v2

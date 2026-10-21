@@ -24,11 +24,14 @@ jobs:
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
+      # Keeps Gradle's dependencies and build cache between runs (written on main, read on PRs).
+      - uses: gradle/actions/setup-gradle@v4
       - run: npm ci && npm ci --prefix bench
       - run: npx expo prebuild --platform android --no-install
         working-directory: bench
         env: { CI: 1 }
-      - run: ./gradlew :app:assembleRelease
+      # It only has to build: one ABI keeps React Native's C++ to a quarter.
+      - run: ./gradlew --build-cache :app:assembleRelease -PreactNativeArchitectures=x86_64
         working-directory: bench/android
 
   ios:

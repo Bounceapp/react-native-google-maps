@@ -61,4 +61,12 @@ final class FeatureLayerTests: XCTestCase {
     XCTAssertEqual(layer.count, 500)
     XCTAssertEqual(updates.count, 500)
   }
+
+  func testForEachGoesInTheOrderItemsWereAdded() {
+    layer.apply(upserts: [Item(id: "c", value: 1), Item(id: "a", value: 1), Item(id: "b", value: 1)], removes: [])
+    layer.apply(upserts: [Item(id: "a", value: 2), Item(id: "d", value: 1)], removes: ["c"])
+    var ids: [String] = []
+    layer.forEach { item, _ in ids.append(item.id) }
+    XCTAssertEqual(ids, ["a", "b", "d"])
+  }
 }

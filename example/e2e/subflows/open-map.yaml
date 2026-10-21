@@ -9,7 +9,9 @@ appId: ${APP_ID}
     timeout: 60000
 - tapOn:
     id: open-map
+# Ready, then the first camera idle: the map has rendered its markers and takes taps. A tap right
+# after ready can land while the SDK is still adding them (seen on CI's slower emulator).
 - extendedWaitUntil:
     visible:
-      text: ".*status:ready markers:300.*"
+      text: ".*status:ready markers:300.*event:idle.*"
     timeout: 30000

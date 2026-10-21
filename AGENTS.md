@@ -147,6 +147,9 @@ installed side by side.
   plugin (`bench/plugins/withGMSApiKey.js`), whose mods run after Expo's built-in ones.
 - **Maestro** needs `JAVA_HOME` set as above. Its iOS driver sometimes fails to connect
   (`127.0.0.1:50051`); just re-run. Screenshots land in `~/.maestro/tests/<run>/`.
+- **Match marker labels with an optional `. ` suffix in flows:** `"Store 7(\\. )?"`. Older Google
+  Play services (CI's API 35 emulator image) report a marker's accessibility text as
+  `title. snippet`, so the label is `Store 7. `, and Maestro matches text as a full regex.
 - **Maestro can't interrupt an animation on iOS.** Its driver is XCTest, which waits for the app
   to be still before a tap or swipe lands, so a step "during" an 8 s camera animation runs after
   it. Have the app interrupt itself (`09-camera-interrupted.yaml` uses buttons that go back or

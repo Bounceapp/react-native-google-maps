@@ -198,12 +198,17 @@ jobs:
           # A phone-sized screen. The default device is 320×640, where the example's button panel
           # covers half the map and the flows' markers end up underneath it.
           profile: pixel_7
+          # The google_apis image's setup app often hangs on a CI first boot, and its "isn't
+          # responding" dialog then covers the app under test, so hide such dialogs. (A run that also
+          # disabled the setup app showed a map without tiles.) The logcat is kept for failures.
           script: |
+            adb shell settings put global hide_error_dialogs 1
+            adb logcat -c && (adb logcat -v time > logcat.txt &)
             adb install app-release.apk
             npm run e2e:native
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: maestro-android, path: ~/.maestro/tests }
+        with: { name: maestro-android, path: "~/.maestro/tests\nlogcat.txt" }
 
   android-memory:
     name: Android memory
@@ -229,9 +234,14 @@ jobs:
           # A phone-sized screen. The default device is 320×640, where the example's button panel
           # covers half the map and the flows' markers end up underneath it.
           profile: pixel_7
+          # The google_apis image's setup app often hangs on a CI first boot, and its "isn't
+          # responding" dialog then covers the app under test, so hide such dialogs. (A run that also
+          # disabled the setup app showed a map without tiles.) The logcat is kept for failures.
           script: |
+            adb shell settings put global hide_error_dialogs 1
+            adb logcat -c && (adb logcat -v time > logcat.txt &)
             adb install app-release.apk
             ADB=adb npm run e2e:memory:android
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: maestro-android-memory, path: ~/.maestro/tests }
+        with: { name: maestro-android-memory, path: "~/.maestro/tests\nlogcat.txt" }

@@ -26,6 +26,32 @@ const MAP_TYPES: MapType[] = ['normal', 'satellite', 'hybrid', 'terrain'];
 // TEST-NET-1 (RFC 5737): nothing answers there, so this icon stays loading until the timeout.
 const NEVER_LOADS = { uri: 'https://192.0.2.1/pin.png' };
 
+// For the tap tests, north of every store: "Ghost" isn't tappable, and neither is "Cover", which
+// lies on top of the tappable "Base".
+const TAP_PINS: MarkerData[] = [
+  {
+    id: 'ghost',
+    coordinate: { latitude: 38.77, longitude: -9.12 },
+    icon: PINS.blue,
+    tappable: false,
+    accessibilityLabel: 'Ghost pin',
+  },
+  {
+    id: 'cover',
+    coordinate: { latitude: 38.77, longitude: -9.1 },
+    icon: PINS.orange,
+    zIndex: 5,
+    tappable: false,
+    accessibilityLabel: 'Cover pin',
+  },
+  {
+    id: 'base',
+    coordinate: { latitude: 38.77, longitude: -9.1 },
+    icon: PINS.green,
+    accessibilityLabel: 'Base pin',
+  },
+];
+
 type Props = NativeStackScreenProps<RootStackParamList, 'Map'>;
 
 export function MapScreen({ navigation, route }: Props) {
@@ -38,6 +64,7 @@ export function MapScreen({ navigation, route }: Props) {
   const [mapType, setMapType] = useState<MapType>('normal');
   const [status, setStatus] = useState('loading');
   const [lastEvent, setLastEvent] = useState('none');
+  const [tapPins, setTapPins] = useState(false);
   // How the last slow animateCamera call settled; a gesture during it must not leave it hanging.
   const [animation, setAnimation] = useState('idle');
   // An extra pin created with an icon that never loads, then switched to a loaded one.
@@ -91,8 +118,9 @@ export function MapScreen({ navigation, route }: Props) {
             },
           ]
         : []),
+      ...(tapPins ? TAP_PINS : []),
     ],
-    [stores, focusedId, latePin]
+    [stores, focusedId, latePin, tapPins]
   );
 
   const polylines = useMemo<PolylineData[]>(
@@ -237,6 +265,7 @@ export function MapScreen({ navigation, route }: Props) {
               setMapType((t) => MAP_TYPES[(MAP_TYPES.indexOf(t) + 1) % MAP_TYPES.length])
             }
           />
+          <Button title="Tap pins" testID="tap-pins" onPress={() => setTapPins((v) => !v)} />
           <Button
             title="Icon swap"
             testID="late-pin"

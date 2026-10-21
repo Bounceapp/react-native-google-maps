@@ -185,8 +185,10 @@ installed side by side.
   was never used (no polygons on this map, say) would be created right there, and its
   `[unowned self]` capture can't be formed on an object that is deallocating: ObjC fatal error,
   app gone. `deinit` only calls `mapView?.clear()`, which releases every overlay.
-- **Both native SDKs ignore zIndex for taps on overlapping markers.** Our hit testing in
-  `MarkerHitTest.kt` / `topmostMarker` (iOS) fixes this. Don't remove it.
+- **Both native SDKs can give a tap to the wrong one of overlapping markers.** Our hit testing in
+  `MarkerHitTest.kt` / `topmostMarker` (iOS) fixes this, and on Android also lets taps through
+  untappable markers. Don't remove it: `02-marker-press.yaml` fails without it (see DESIGN.md,
+  "Marker taps"). Synthetic overlaps don't show the bug, so don't conclude from those.
 - **Maps JS swallows a second click within the double-click window** (about 300 ms). Web tests
   wait 400 ms between taps on the same marker.
 - **Android records need `@OptimizedRecord`**, otherwise Expo converts them by reflection (slow,

@@ -454,8 +454,10 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       guard marker.map != nil, data.tappable else { return }
       let size = marker.icon?.size ?? defaultMarkerSize
       let anchor = mapView.projection.point(for: marker.position)
-      let frame = markerFrame(anchorPoint: anchor, size: size, groundAnchor: marker.groundAnchor)
-      guard frame.contains(point) else { return }
+      // Flat markers turn with the map, so their rotation is from north, not from the screen's up.
+      let rotation = marker.rotation - (marker.isFlat ? mapView.camera.bearing : 0)
+      guard markerContains(point, anchorPoint: anchor, size: size, groundAnchor: marker.groundAnchor, rotation: rotation)
+      else { return }
       // On equal zIndex the SDK's own choice wins.
       if best == nil || marker.zIndex > best!.zIndex || (marker.zIndex == best!.zIndex && marker === sdkChoice) {
         best = marker

@@ -1,0 +1,21 @@
+appId: ${APP_ID}
+name: Taps on untappable markers go to whatever is underneath
+---
+- runFlow: ../subflows/open-map.yaml
+- tapOn:
+    id: tap-pins
+- extendedWaitUntil:
+    visible: "Ghost pin"
+    timeout: 5000
+# Nothing underneath but the map: a map press.
+- tapOn: "Ghost pin"
+- extendedWaitUntil:
+    visible:
+      text: ".*event:press.*"
+    timeout: 5000
+# On top of a tappable pin: the tap goes to that pin.
+- tapOn: "Cover pin"
+- extendedWaitUntil:
+    visible:
+      text: ".*event:marker:base.*"
+    timeout: 5000

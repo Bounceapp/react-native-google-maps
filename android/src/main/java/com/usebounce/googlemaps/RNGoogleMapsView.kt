@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
@@ -183,9 +184,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
     // Returning true skips the SDK's default: centring the camera and opening an info window.
     map.setOnMarkerClickListener { marker ->
-      val tapped = marker.tag as? String
-      val id = tapped?.let { topmostMarkerAtTouch(map, it) }
-      if (id != null && markers.data(id)?.tappable != false) onMarkerPress(mapOf("id" to id))
+      val id = markerAtTouch(map, sdkChoice = (marker.tag as? MarkerTag)?.id)
+      if (id != null) onMarkerPress(mapOf("id" to id))
+      else onMapPress(mapOf("coordinate" to latLngMap(touchCoordinate(map) ?: marker.position)))
       true
     }
     map.setOnMapClickListener { onMapPress(mapOf("coordinate" to latLngMap(it))) }
@@ -212,25 +213,39 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     return super.dispatchTouchEvent(event)
   }
 
-  /** See [topmostHit]: the SDK ignores zIndex between overlapping markers, so pick ourselves. */
-  private fun topmostMarkerAtTouch(map: GoogleMap, sdkChoice: String): String {
-    if (touchX.isNaN()) return sdkChoice
+  /**
+   * The marker a tap belongs to, or null for the map. The SDK ignores zIndex between overlapping
+   * markers (a focused pin can lose the tap to a neighbour underneath) and has no untappable
+   * markers, so pick ourselves: the topmost tappable marker under the finger.
+   */
+  private fun markerAtTouch(map: GoogleMap, sdkChoice: String?): String? {
+    val tappable = { id: String -> markers.data(id)?.tappable != false }
+    if (touchX.isNaN()) return tapTarget(hit = null, sdkChoice, tappable)
     val projection = map.projection
+    val bearing = map.cameraPosition.bearing
     val boxes = markers.entries().mapNotNull { (data, marker) ->
       if (!data.tappable || !marker.isVisible) return@mapNotNull null
-      val (width, height) = data.icon?.let(IconLoader::size) ?: defaultMarkerSize()
+      val (width, height) = (marker.tag as? MarkerTag)?.iconSize ?: defaultMarkerSize()
       val point = projection.toScreenLocation(marker.position)
       HitBox(
         id = data.id,
-        left = point.x - data.anchorX.toFloat() * width,
-        top = point.y - data.anchorY.toFloat() * height,
+        x = point.x.toFloat(),
+        y = point.y.toFloat(),
+        anchorX = data.anchorX.toFloat(),
+        anchorY = data.anchorY.toFloat(),
         width = width.toFloat(),
         height = height.toFloat(),
+        // Flat markers turn with the map, so their rotation is from north, not from the screen's up.
+        rotation = data.rotation.toFloat() - if (data.flat) bearing else 0f,
         zIndex = data.zIndex.toFloat(),
       )
     }
-    return topmostHit(boxes, touchX, touchY, sdkChoice)
+    // Nothing of ours under the finger: the SDK hit-tests a slightly larger area than the icon.
+    return tapTarget(topmostHit(boxes, touchX, touchY, sdkChoice), sdkChoice, tappable)
   }
+
+  private fun touchCoordinate(map: GoogleMap): LatLng? =
+    if (touchX.isNaN()) null else map.projection.fromScreenLocation(Point(touchX.toInt(), touchY.toInt()))
 
   /** The SDK's default red pin, roughly 27×43 dp. */
   private fun defaultMarkerSize() = px(27.0) to px(43.0)
@@ -403,7 +418,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
     val marker = requireMap().addMarker(options)
       ?: error("GoogleMap.addMarker returned null")
-    marker.tag = data.id
+    marker.tag = MarkerTag(data.id).apply { iconSize = data.icon?.let(IconLoader::size) }
     if (data.icon != null && icon == null) loadIcon(marker, data.id, data.icon!!)
     return marker
   }
@@ -426,11 +441,13 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     if (previousKey != nextIcon?.let(IconLoader::key)) {
       if (nextIcon == null) {
         marker.setIcon(null)
+        (marker.tag as? MarkerTag)?.iconSize = null
         marker.isVisible = true
       } else {
         val cached = IconLoader.cached(nextIcon)
         if (cached != null) {
           marker.setIcon(cached)
+          (marker.tag as? MarkerTag)?.iconSize = IconLoader.size(nextIcon)
           // It may still be hidden, waiting for an icon that never came: the load sees it's out of
           // date and leaves the marker alone.
           marker.isVisible = true
@@ -447,7 +464,10 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       // The marker may have been removed, or given another icon, while this one loaded.
       if (markers.handle(id) !== marker) return@load
       if (markers.data(id)?.icon?.let(IconLoader::key) != IconLoader.key(icon)) return@load
-      descriptor?.let(marker::setIcon)
+      if (descriptor != null) {
+        marker.setIcon(descriptor)
+        (marker.tag as? MarkerTag)?.iconSize = IconLoader.size(icon)
+      }
       marker.isVisible = true
     }
   }
@@ -601,6 +621,11 @@ private suspend fun View.awaitLaidOut() {
     addOnLayoutChangeListener(listener)
     continuation.invokeOnCancellation { removeOnLayoutChangeListener(listener) }
   }
+}
+
+/** Kept on each SDK marker: its id, and the pixel size of the icon it shows (null: the default pin). */
+private class MarkerTag(val id: String) {
+  var iconSize: Pair<Int, Int>? = null
 }
 
 /** The live map views, so the module can pass on low-memory events. */

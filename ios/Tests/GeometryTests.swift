@@ -37,4 +37,25 @@ final class GeometryTests: XCTestCase {
     let frame = markerFrame(anchorPoint: CGPoint(x: 100, y: 100), size: CGSize(width: 26, height: 40), groundAnchor: CGPoint(x: 0.5, y: 1))
     XCTAssertEqual(frame, CGRect(x: 87, y: 60, width: 26, height: 40))
   }
+
+  func testRotatedMarkerIsHitWhereItIsDrawn() {
+    // 20 wide, 60 tall, anchored at its centre. Turned 90° clockwise it is drawn 60 wide, 20 tall.
+    let anchor = CGPoint(x: 100, y: 100)
+    let size = CGSize(width: 20, height: 60)
+    let centre = CGPoint(x: 0.5, y: 0.5)
+    XCTAssertTrue(markerContains(CGPoint(x: 100, y: 125), anchorPoint: anchor, size: size, groundAnchor: centre, rotation: 0))
+    XCTAssertFalse(markerContains(CGPoint(x: 125, y: 100), anchorPoint: anchor, size: size, groundAnchor: centre, rotation: 0))
+    XCTAssertTrue(markerContains(CGPoint(x: 125, y: 100), anchorPoint: anchor, size: size, groundAnchor: centre, rotation: 90))
+    XCTAssertFalse(markerContains(CGPoint(x: 100, y: 125), anchorPoint: anchor, size: size, groundAnchor: centre, rotation: 90))
+  }
+
+  func testRotationTurnsAboutTheGroundAnchor() {
+    // A bottom-anchored marker turned 90° clockwise points right from its anchor point.
+    let anchor = CGPoint(x: 100, y: 100)
+    let size = CGSize(width: 20, height: 60)
+    let bottom = CGPoint(x: 0.5, y: 1)
+    XCTAssertTrue(markerContains(CGPoint(x: 130, y: 100), anchorPoint: anchor, size: size, groundAnchor: bottom, rotation: 90))
+    XCTAssertFalse(markerContains(CGPoint(x: 70, y: 100), anchorPoint: anchor, size: size, groundAnchor: bottom, rotation: 90))
+    XCTAssertFalse(markerContains(CGPoint(x: 100, y: 70), anchorPoint: anchor, size: size, groundAnchor: bottom, rotation: 90))
+  }
 }

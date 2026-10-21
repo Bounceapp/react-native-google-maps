@@ -139,6 +139,22 @@ every re-attach, leaking a ~4 MB renderer each time. The rules here:
 A memory regression test pushes and pops a map screen with 300 markers in a loop and
 asserts the heap stays flat.
 
+## Marker taps
+
+Both SDKs can give a tap to the wrong one of several overlapping markers: in the example's
+focus flow (`02-marker-press.yaml`) the focused pin, raised to zIndex 10 with a bigger icon, loses
+the second tap to a neighbour underneath. Checked on 2026-10-19 with play-services-maps 20.1.0 and
+the iOS SDK 11.2.0, with our resolution switched off: the flow fails on both. Simpler overlaps
+(zIndex set at creation, or raised later) went to the right marker, so the SDKs' rule isn't plain
+creation order, but the focus case is the one Bounce has.
+
+So on a marker tap the views pick the marker themselves: the topmost (zIndex) tappable marker
+whose icon, anchored and rotated as drawn, contains the finger; on a tie, the SDK's choice. iOS
+already skips untappable markers (`isTappable`); Android's SDK has no such setting, so a tap the
+SDK gives to an untappable marker goes to a tappable one underneath, or else to `onPress` with the
+touched coordinate. Flat markers turn with the map's bearing; tilt is ignored, so on a tilted map a
+flat marker's tap area is approximate.
+
 ## Platform notes
 
 | | Android | iOS | Web |

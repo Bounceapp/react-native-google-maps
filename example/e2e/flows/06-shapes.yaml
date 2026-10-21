@@ -4,7 +4,7 @@ name: Polygons and circles render and let taps through to the map
 - runFlow: ../subflows/open-map.yaml
 # Focus a marker first: the SDK rebuilds its accessibility tree when overlays change, and can
 # briefly expose only some markers.
-- tapOn: "Store 7"
+- tapOn: "Store 7(\\. )?"
 - extendedWaitUntil:
     visible:
       text: ".*focused:s\\d+ event:marker:s\\d+.*"

@@ -4,6 +4,6 @@ name: Renders the map with 300 tappable markers
 - runFlow: ../subflows/open-map.yaml
 # Markers are native SDK objects, exposed to accessibility through their label.
 - extendedWaitUntil:
-    visible: "Store 0"
+    visible: "Store 0(\\. )?"
     timeout: 10000
-- assertVisible: "Store 299"
+- assertVisible: "Store 299(\\. )?"

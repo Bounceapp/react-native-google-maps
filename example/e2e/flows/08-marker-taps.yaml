@@ -5,16 +5,16 @@ name: Taps on untappable markers go to whatever is underneath
 - tapOn:
     id: tap-pins
 - extendedWaitUntil:
-    visible: "Ghost pin"
+    visible: "Ghost pin(\\. )?"
     timeout: 5000
 # Nothing underneath but the map: a map press.
-- tapOn: "Ghost pin"
+- tapOn: "Ghost pin(\\. )?"
 - extendedWaitUntil:
     visible:
       text: ".*event:press.*"
     timeout: 5000
 # On top of a tappable pin: the tap goes to that pin.
-- tapOn: "Cover pin"
+- tapOn: "Cover pin(\\. )?"
 - extendedWaitUntil:
     visible:
       text: ".*event:marker:base.*"

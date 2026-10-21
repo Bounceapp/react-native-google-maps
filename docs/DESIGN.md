@@ -103,7 +103,12 @@ The event carries that size, because `fitBounds` runs its maths in JS and React'
 event is not guaranteed to have arrived first.
 
 Unmounting closes the gate: ref commands still waiting, and any made afterwards, reject with
-"the map was unmounted" rather than hanging. The gate reopens if React re-runs the effects
+"the map was unmounted" rather than hanging. A camera animation already running natively is
+rejected the same way (`ERR_MAP_UNMOUNTED`) by the view as it goes: Android in `OnViewDestroys`,
+iOS in Fabric's `invalidate`, where it also stops the animation, since a running one keeps the
+map view alive until it ends and its CATransaction completion would only then resolve the promise.
+(E2E drivers on iOS wait for animations to end before they tap, so the flow that checks this has
+the app leave the screen itself.) The gate reopens if React re-runs the effects
 (strict mode), so the same component instance can go on to become ready.
 
 ## Native lifecycle (Android)
@@ -123,7 +128,13 @@ every re-attach, leaking a ~4 MB renderer each time. The rules here:
   permission granted in a dialog over the map.
 - Only `onLowMemory` reaches the maps, as MapView asks. Trim levels don't: `TRIM_MEMORY_UI_HIDDEN`
   comes every time the user leaves the app, and flushing the caches then reloads the tiles.
-- When the view is dropped → `onDestroy`, and all marker and icon references are cleared.
+- When the view is dropped → `onDestroy`, and all marker and icon references are cleared. The
+  `MapView`'s `onPause`/`onStop`/`onDestroy` then run from a posted main-thread message, not
+  from the drop itself: Fabric drops views inside a `Choreographer` frame callback, and those
+  calls made there can leave the SDK renderer's own frame callback queued for good, holding the
+  whole `MapView` (play-services-maps 20.1.0; reproduced in a plain Android app, so an SDK bug).
+  In the example, about 60% of maps unmounted 200 ms after mounting stayed in memory; with the
+  posted teardown, none.
 
 A memory regression test pushes and pops a map screen with 300 markers in a loop and
 asserts the heap stays flat.

@@ -146,6 +146,13 @@ installed side by side.
   plugin (`bench/plugins/withGMSApiKey.js`), whose mods run after Expo's built-in ones.
 - **Maestro** needs `JAVA_HOME` set as above. Its iOS driver sometimes fails to connect
   (`127.0.0.1:50051`); just re-run. Screenshots land in `~/.maestro/tests/<run>/`.
+- **Maestro can't interrupt an animation on iOS.** Its driver is XCTest, which waits for the app
+  to be still before a tap or swipe lands, so a step "during" an 8 s camera animation runs after
+  it. Have the app interrupt itself (`09-camera-interrupted.yaml` uses buttons that go back or
+  send another command 500 ms in) and assert on timings the app measured, not on Maestro's. For
+  an ad-hoc real gesture, `axe` (`brew install cameroncooke/axe/axe`) sends HID events at once:
+  `axe tap --label "Slow zoom" --udid …`, `axe swipe --start-x … --udid …`, and `axe describe-ui`
+  reads the status line.
 - **Native folders in `example/` are generated** (`ios/`, `android/` are gitignored). Don't edit
   them; change `app.json`/`app.config.ts` and re-prebuild.
 - **The iOS SDK is vendored, not a pod dependency.** Google stopped publishing GoogleMaps to
@@ -161,12 +168,19 @@ installed side by side.
 - **Don't call native view functions before `onMapReady`.** On Android, Fabric mounts the native
   view after the JS commit, so even `useLayoutEffect` can run first (`ERR_VIEW_NOT_FOUND`).
   `GoogleMap.tsx` holds diffs and ref commands until ready. Keep it that way.
+- **Don't call `MapView` lifecycle methods from Fabric's drop of the view** on Android. It runs
+  inside a `Choreographer` frame callback, and `onPause`/`onStop`/`onDestroy` there can leak the
+  whole `MapView` through the SDK's renderer (an SDK bug). `destroy()` posts them; keep it so.
 - **Never call `MapView.onCreate` twice** on Android. That is the CVR-13531 leak. All lifecycle
   changes go through `MapLifecycle` and its tests.
 - **Provide the iOS API key in `RNGoogleMapsView.createMap`, not in a module `OnCreate`.** A module's
   `OnCreate` isn't guaranteed to run before the first view, and `GMSMapView` traps without a key.
   The example never showed this because Expo's `ios.config.googleMapsApiKey` also patches the
   AppDelegate; the bench app (plain `GMSApiKey` in Info.plist) crashed on its first map.
+- **The iOS unmount hook is Fabric's `invalidate`, not `deinit`.** Expo has no `OnViewDestroys`
+  on iOS, and a running camera animation keeps the view alive until it ends, so `deinit` comes
+  too late to settle anything. `ios/ExpoFabricViewObjC+Invalidate.h` declares the method so
+  Swift can override it; re-run `pod install` after adding a header, or the umbrella misses it.
 - **Never touch the `lazy var` feature layers in `RNGoogleMapsView.swift`'s `deinit`.** A layer that
   was never used (no polygons on this map, say) would be created right there, and its
   `[unowned self]` capture can't be formed on an object that is deallocating: ObjC fatal error,
@@ -188,6 +202,11 @@ installed side by side.
 - **Swift unit tests only cover SDK-free files** (`FeatureLayer.swift`, `Geometry.swift`). Keep
   testable logic in files that don't import UIKit or GoogleMaps, and list them in
   `ios/Package.swift`.
+- **The iOS pod compiles in Swift 6 language mode** (podspec and `ios/Package.swift`), so data
+  races are compile errors. Expo's `AsyncFunction` closures are nonisolated even with
+  `runOnQueue(.main)`: call the view inside `MainActor.assumeIsolated`, and return `Sendable`
+  values (`CameraValues`, not `[String: Any]`). After changing `swift_version`, re-run
+  `pod install` in `example/ios`, or the Pods project keeps the old mode.
 
 ## Before you finish
 

@@ -5,7 +5,7 @@ import { View, type LayoutChangeEvent } from 'react-native';
 import { Differ, isEqual } from './internal/diff';
 import { fitBounds } from './internal/fitBounds';
 import { warnIfUnknownMapType } from './internal/mapType';
-import { Ready } from './internal/ready';
+import { Ready, unmountedError } from './internal/ready';
 import {
   circleOptions,
   polygonOptions,
@@ -237,7 +237,12 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       apiMove.current = true;
       let moved = false;
       try {
-        moved = await animateCamera(instance, camera, duration ?? 300);
+        moved = await animateCamera(
+          instance,
+          camera,
+          duration ?? 300,
+          () => map.current !== instance
+        );
       } finally {
         // Leave the flag up until the idle event that follows this move. A move to the camera's
         // current position fires no idle at all, so lower it at once or every later gesture
@@ -347,12 +352,13 @@ function dynamicOptions(p: GoogleMapProps): google.maps.MapOptions {
 /**
  * The JS API only moves the camera instantly, so animate it ourselves: interpolate centre (in
  * world coordinates), zoom, heading and tilt each frame and hand them to moveCamera. Resolves
- * with whether the camera moved at all.
+ * with whether the camera moved at all; rejects, like native, if the map unmounts meanwhile.
  */
 function animateCamera(
   map: google.maps.Map,
   target: Partial<Camera>,
-  duration: number
+  duration: number,
+  unmounted: () => boolean
 ): Promise<boolean> {
   const from = readCamera(map);
   const to: Required<Camera> = {
@@ -370,9 +376,10 @@ function animateCamera(
     apply(to);
     return Promise.resolve(true);
   }
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const start = performance.now();
     const step = (now: number) => {
+      if (unmounted()) return reject(unmountedError());
       const t = Math.min(1, (now - start) / duration);
       const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       apply({

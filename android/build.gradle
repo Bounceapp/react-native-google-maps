@@ -4,7 +4,9 @@ plugins {
 }
 
 group = 'com.usebounce.googlemaps'
-version = '0.1.0'
+// One version for the package and the native library (expo-module-gradle-plugin wants versionName).
+def packageVersion = new groovy.json.JsonSlurper().parse(file('../package.json')).version
+version = packageVersion
 
 def safeExtGet(prop, fallback) {
   rootProject.ext.has(prop) ? rootProject.ext.get(prop) : fallback
@@ -14,13 +16,10 @@ android {
   namespace "com.usebounce.googlemaps"
   defaultConfig {
     versionCode 1
-    versionName "0.1.0"
+    versionName packageVersion
   }
-  testOptions {
-    unitTests.includeAndroidResources = true
-  }
-  lintOptions {
-    abortOnError false
+  lint {
+    abortOnError = true
   }
 }
 

@@ -11,8 +11,6 @@ import android.view.MotionEvent
 import android.view.View
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -42,7 +40,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -81,9 +78,6 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private var lastMoveWasGesture = false
   private var touchX = Float.NaN
   private var touchY = Float.NaN
-
-  /** Set in [destroy]; the MapView itself is torn down a moment later (see there). */
-  private var dropped = false
 
   /** Work tied to this map. Cancelled in [destroy], so nothing it waits on keeps the view alive. */
   private val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -125,19 +119,13 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     remove = { it.remove() },
   )
 
-  /** What hosts this view (see [observeHost]). Null while detached, or when nothing reports one. */
-  private var host: Lifecycle? = null
-  private var replayingHost = false
-  private val hostObserver = LifecycleEventObserver { _, event ->
-    if (replayingHost) return@LifecycleEventObserver
-    lifecycle.setHost(hostState(event.targetState))
-    // Not the end of the map: under react-native-screens the host is a Fragment's view lifecycle,
-    // which ends on every push while React Native keeps the view. The map is destroyed only when
-    // the view is dropped; on its next attach it follows the new owner.
-    if (event == Lifecycle.Event.ON_DESTROY) stopObservingHost()
-    // Location permission is usually granted in a dialog over the map, which pauses the host.
-    if (event == Lifecycle.Event.ON_RESUME) map?.let(::applyProps)
-  }
+  private val wiring = MapHostWiring(
+    lifecycle = lifecycle,
+    scope = viewScope,
+    isAttached = ::isAttachedToWindow,
+    post = Handler(Looper.getMainLooper())::post,
+    onHostResumed = { map?.let(::applyProps) },
+  )
 
   init {
     MapRegistry.add(this)
@@ -147,7 +135,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   /** Creates the map on the first props batch, when the construction-only options are known. */
   fun onPropsUpdated() {
-    if (dropped) return
+    if (wiring.dropped) return
     if (mapView == null) {
       createMap()
     } else {
@@ -252,51 +240,12 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    observeHost()
-    lifecycle.setAttached(true)
+    wiring.attached(findViewTreeLifecycleOwner() ?: appContext.currentActivity as? LifecycleOwner)
   }
 
   override fun onDetachedFromWindow() {
     super.onDetachedFromWindow()
-    // React Native detaches and re-attaches views synchronously when it reparents them. Wait a
-    // main-loop turn so those moves don't pause and resume the renderer.
-    post {
-      if (!isAttachedToWindow) {
-        lifecycle.setAttached(false)
-        stopObservingHost()
-      }
-    }
-  }
-
-  /**
-   * Follows the lifecycle of the window this view is in: the Activity, or a dialog (an RN `<Modal>`)
-   * when it has an owner, else the current Activity. With neither, the host counts as resumed.
-   * The map then pauses with the host and stops only when the host stops, as MapView expects.
-   */
-  private fun observeHost() {
-    val next = (findViewTreeLifecycleOwner() ?: appContext.currentActivity as? LifecycleOwner)?.lifecycle
-    if (next === host) return
-    stopObservingHost()
-    host = next
-    if (next != null) {
-      // addObserver replays every step up to the host's state (created, started, resumed). An
-      // attached map would follow them down and back up, so skip them and jump to the state.
-      replayingHost = true
-      next.addObserver(hostObserver)
-      replayingHost = false
-    }
-    lifecycle.setHost(next?.currentState?.let(::hostState) ?: MapLifecycle.State.RESUMED)
-  }
-
-  private fun hostState(state: Lifecycle.State) = when (state) {
-    Lifecycle.State.RESUMED -> MapLifecycle.State.RESUMED
-    Lifecycle.State.STARTED -> MapLifecycle.State.STARTED
-    else -> MapLifecycle.State.CREATED
-  }
-
-  private fun stopObservingHost() {
-    host?.removeObserver(hostObserver)
-    host = null
+    wiring.detached()
   }
 
   fun onLowMemory() {
@@ -304,11 +253,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   fun destroy() {
-    if (dropped) return
-    dropped = true
-    viewScope.cancel()
+    if (wiring.dropped) return
     MapRegistry.remove(this)
-    stopObservingHost()
     markers.clear()
     polylines.clear()
     polygons.clear()
@@ -321,12 +267,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       it.clear()
     }
     map = null
-    // Fabric drops views from inside a Choreographer frame callback, and MapView.onPause/onStop/
-    // onDestroy called there can leave the SDK renderer's own frame callback queued for good,
-    // holding the whole MapView (play-services-maps 20.1.0, see docs/DESIGN.md). So tear the
-    // MapView down from a plain main-thread message instead.
-    Handler(Looper.getMainLooper()).post {
-      lifecycle.destroy()
+    // The MapView goes a moment later, outside Fabric's frame callback (see MapHostWiring.drop).
+    wiring.drop {
       mapView = null
       removeAllViews()
     }
@@ -558,7 +500,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     try {
       animation.await()
     } catch (e: CancellationException) {
-      if (animation.isCancelled && dropped) throw MapUnmountedException()
+      if (animation.isCancelled && wiring.dropped) throw MapUnmountedException()
       throw e
     }
   }

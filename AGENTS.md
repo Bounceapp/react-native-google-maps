@@ -36,6 +36,7 @@ src/
 android/src/main/java/com/usebounce/googlemaps/
   RNGoogleMapsView.kt        MapView host: props, markers, camera, events, hit testing
   MapLifecycle.kt       MapView lifecycle state machine (onCreate runs exactly once)
+  MapHostWiring.kt      feeds it: attach/detach debounce, host lifecycle, drop (unit tested)
   FeatureLayer.kt       id → SDK object registry (pure, unit tested)
   MarkerHitTest.kt      zIndex-aware tap resolution (pure, unit tested)
   IconLoader.kt         process-wide icon cache

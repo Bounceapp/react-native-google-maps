@@ -17,6 +17,15 @@ class IconSizeTest {
     assertEquals(1 to 1, iconPixelSize(0, 0, width = 0.0, height = 0.0, scale = 1.0, density = 1f))
   }
 
+  @Test fun `a scale below 1 counts as 1`() {
+    assertEquals(30 to 60, iconPixelSize(20, 40, 0.0, 0.0, 0.5, 1.5f))
+  }
+
+  @Test fun `rounds to the nearest pixel`() {
+    // 10.5 dp × 1.5 = 15.75 px
+    assertEquals(16 to 16, iconPixelSize(100, 100, 10.5, 10.5, 1.0, 1.5f))
+  }
+
   @Test fun `an image without a requested size keeps its longest side to 256 dp`() {
     // A 2000×1000 px image at 1x would be 2000×1000 dp; capped to 256×128 dp, ×2 density.
     assertEquals(512 to 256, iconPixelSize(2000, 1000, width = 0.0, height = 0.0, scale = 1.0, density = 2f))

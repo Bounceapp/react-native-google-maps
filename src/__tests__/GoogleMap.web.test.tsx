@@ -146,6 +146,27 @@ describe('GoogleMap (web)', () => {
     await expect(handle.getCamera()).rejects.toThrow('unmounted');
   });
 
+  it('rejects an animation still running when the map unmounts, like native', async () => {
+    // jsdom has no requestAnimationFrame; step frames by hand.
+    const frames: FrameRequestCallback[] = [];
+    const original = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (cb) => frames.push(cb);
+    try {
+      const { ref, map, unmount } = await mount();
+      const animation = ref.current!.animateCamera({ zoom: 16 }, { duration: 1000 });
+      animation.catch(() => {});
+      await settle(); // up to the first frame request
+      const zoom = map.getZoom();
+      await unmount();
+      frames.shift()!(performance.now());
+      await expect(animation).rejects.toMatchObject({ code: 'ERR_MAP_UNMOUNTED' });
+      // The unmounted map isn't moved any further.
+      expect(map.getZoom()).toBe(zoom);
+    } finally {
+      globalThis.requestAnimationFrame = original;
+    }
+  });
+
   it('tells programmatic moves and gestures apart', async () => {
     const { ref, map, onCameraIdle } = await mount();
 

@@ -1,0 +1,24 @@
+appId: ${APP_ID}
+name: An interrupted camera animation settles its promise
+---
+- runFlow: ../subflows/open-map.yaml
+# An 8 s zoom-out, interrupted 500 ms in by the app itself (the driver would wait for the
+# animation to end before tapping). The status line shows how the promise settled and how long
+# it took: at the interruption, not once the 8 s were up. A later command resolves it.
+- tapOn:
+    id: zoom-slow-again
+- extendedWaitUntil:
+    visible:
+      text: ".*animation:done:[0-2]?\\d{1,3}ms.*"
+    timeout: 6000
+# Leaving the screen mid-animation rejects it. The outcome shows on the home screen.
+- tapOn:
+    id: zoom-slow-back
+- extendedWaitUntil:
+    visible:
+      id: open-map
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      text: "animation:error:ERR_MAP_UNMOUNTED:[0-2]?\\d{1,3}ms"
+    timeout: 6000

@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Point
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import androidx.annotation.MainThread
@@ -29,16 +31,17 @@ import com.google.android.gms.maps.model.PolygonOptions
 import com.google.android.gms.maps.model.Polyline
 import com.google.android.gms.maps.model.PolylineOptions
 import expo.modules.kotlin.AppContext
-import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -78,6 +81,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private var lastMoveWasGesture = false
   private var touchX = Float.NaN
   private var touchY = Float.NaN
+
+  /** Set in [destroy]; the MapView itself is torn down a moment later (see there). */
+  private var dropped = false
 
   /** Work tied to this map. Cancelled in [destroy], so nothing it waits on keeps the view alive. */
   private val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -141,7 +147,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   /** Creates the map on the first props batch, when the construction-only options are known. */
   fun onPropsUpdated() {
-    if (lifecycle.state == MapLifecycle.State.DESTROYED) return
+    if (dropped) return
     if (mapView == null) {
       createMap()
     } else {
@@ -298,6 +304,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   fun destroy() {
+    if (dropped) return
+    dropped = true
     viewScope.cancel()
     MapRegistry.remove(this)
     stopObservingHost()
@@ -313,9 +321,15 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       it.clear()
     }
     map = null
-    lifecycle.destroy()
-    mapView = null
-    removeAllViews()
+    // Fabric drops views from inside a Choreographer frame callback, and MapView.onPause/onStop/
+    // onDestroy called there can leave the SDK renderer's own frame callback queued for good,
+    // holding the whole MapView (play-services-maps 20.1.0, see docs/DESIGN.md). So tear the
+    // MapView down from a plain main-thread message instead.
+    Handler(Looper.getMainLooper()).post {
+      lifecycle.destroy()
+      mapView = null
+      removeAllViews()
+    }
   }
 
   // endregion
@@ -523,22 +537,29 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   // region Camera
 
-  fun animateCamera(camera: CameraRecord, duration: Double, promise: Promise) {
-    val map = this.map ?: return promise.reject(MapNotReadyException())
+  /** Returns when the camera arrives, or when a gesture or another command interrupts it. */
+  suspend fun animateCamera(camera: CameraRecord, duration: Double) {
+    val map = map ?: throw MapNotReadyException()
     val update = CameraUpdateFactory.newCameraPosition(cameraPosition(camera, map.cameraPosition))
-    when {
-      duration == 0.0 -> {
-        map.moveCamera(update)
-        promise.resolve(null)
-      }
-      else -> {
+    if (duration == 0.0) return map.moveCamera(update)
+    // A child of the view's scope, so dropping the view ends the call: nothing says the SDK calls
+    // onCancel when the map goes away mid-animation.
+    val animation = viewScope.async {
+      suspendCancellableCoroutine { continuation ->
         val callback = object : GoogleMap.CancelableCallback {
-          override fun onFinish() = promise.resolve(null)
-          override fun onCancel() = promise.resolve(null)
+          override fun onFinish() = continuation.resume(Unit)
+          override fun onCancel() = continuation.resume(Unit)
         }
         if (duration < 0) map.animateCamera(update, callback)
         else map.animateCamera(update, duration.toInt().coerceAtLeast(1), callback)
+        continuation.invokeOnCancellation { map.stopAnimation() }
       }
+    }
+    try {
+      animation.await()
+    } catch (e: CancellationException) {
+      if (animation.isCancelled && dropped) throw MapUnmountedException()
+      throw e
     }
   }
 
@@ -622,6 +643,9 @@ internal object MapRegistry {
 
   fun onLowMemory() = views.toList().forEach { it.onLowMemory() }
 }
+
+/** A camera animation still running when the view was dropped. */
+class MapUnmountedException : CodedException("ERR_MAP_UNMOUNTED", "The map was unmounted", null)
 
 /** JS waits for onMapReady before calling view functions, so this only fires if a consumer bypasses it. */
 class MapNotReadyException : CodedException("ERR_MAP_NOT_READY", "The map is not ready", null)

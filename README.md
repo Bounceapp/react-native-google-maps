@@ -260,6 +260,7 @@ those today, react-native-maps is the better choice.
 | `showsUserLocation` | ✅ (needs permission) | ✅ (needs permission) | – |
 | `mapStyle` | ignored when `mapId` is set | same | same, and markers need a `mapId`, so a styled map with markers uses cloud styling |
 | `mapType` | ✅ | ✅ | ✅ (with a `mapId`, satellite and hybrid switch to raster rendering and take a moment to load) |
+| `animateCamera` during a gesture | the gesture stops it and the promise settles | the SDK animates on; the promise settles at the end | not measured |
 | Marker `anchor` | ✅ | ✅ | needs a known icon size: `iconSize`, a `require()`d image, or `{ uri, width, height }` |
 | Markers | `Marker` | `GMSMarker` | `AdvancedMarkerElement`, needs `mapId` (the legacy `google.maps.Marker` is deprecated and not used) |
 | Marker `rotation` | ✅ | ✅ | ✅ |

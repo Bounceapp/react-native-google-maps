@@ -41,6 +41,13 @@ jobs:
         lib: [react-native-google-maps, rn-maps]
     steps:
       - uses: actions/checkout@v4
+      # Expo's Swift packages (expo-modules-jsi, its macros plugin) need Swift 6.2, i.e. Xcode 26;
+      # the runner's default Xcode is older.
+      - name: Use Xcode 26
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci && npm ci --prefix bench

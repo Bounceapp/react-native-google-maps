@@ -22,9 +22,42 @@ func markerContains(_ point: CGPoint, anchorPoint: CGPoint, size: CGSize, ground
   return markerFrame(anchorPoint: .zero, size: size, groundAnchor: groundAnchor).contains(upright)
 }
 
-/// Point size for an icon: the requested size, else the image's own size (already divided by its scale).
+/// A marker under the finger, for picking which one a tap belongs to.
+struct TapCandidate<ID: Equatable> {
+  let id: ID
+  let zIndex: Int32
+}
+
+/// The marker a tap belongs to among `candidates`, given oldest first: the highest zIndex; on a tie
+/// the SDK's own choice, else the most recently added. Same rule as Android's `topmostHit`.
+func topmostCandidate<ID: Equatable>(_ candidates: [TapCandidate<ID>], sdkChoice: ID?) -> ID? {
+  var best: TapCandidate<ID>?
+  for candidate in candidates {
+    guard let current = best else {
+      best = candidate
+      continue
+    }
+    if candidate.zIndex > current.zIndex || (candidate.zIndex == current.zIndex && current.id != sdkChoice) {
+      best = candidate
+    }
+  }
+  return best?.id
+}
+
+/// The longest side an icon gets when no size is requested, so a mis-sized image can't be huge.
+let maxIntrinsicIconPoints = 256.0
+
+/// Point size for an icon: the requested size, else the image's own size (already divided by its
+/// scale) with its longest side kept to `maxIntrinsicIconPoints`. Same rule as Android's `iconPixelSize`.
 func iconPointSize(imageSize: CGSize, width: Double, height: Double) -> CGSize {
-  CGSize(
-    width: max(1, width > 0 ? width : imageSize.width),
-    height: max(1, height > 0 ? height : imageSize.height))
+  var pointWidth = width > 0 ? width : imageSize.width
+  var pointHeight = height > 0 ? height : imageSize.height
+  if width <= 0 || height <= 0 {
+    let longest = max(pointWidth, pointHeight)
+    if longest > maxIntrinsicIconPoints {
+      pointWidth *= maxIntrinsicIconPoints / longest
+      pointHeight *= maxIntrinsicIconPoints / longest
+    }
+  }
+  return CGSize(width: max(1, pointWidth), height: max(1, pointHeight))
 }

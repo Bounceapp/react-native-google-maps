@@ -48,7 +48,10 @@ export type MarkerData = {
    * icon without `iconSize` is kept to 256 dp on its longest side.
    */
   icon?: ImageSourcePropType;
-  /** Icon size in dp/pt. Defaults to the image's intrinsic size. */
+  /**
+   * Icon size in dp/pt. Defaults to the image's intrinsic size, kept to 256 dp/pt on its longest
+   * side. Native decodes straight to this size, so a large image costs its icon's bitmap, not its own.
+   */
   iconSize?: { width: number; height: number };
   anchor?: Anchor;
   zIndex?: number;
@@ -201,7 +204,11 @@ export type FitBoundsOptions = {
 };
 
 export type GoogleMapRef = {
-  /** Fields left out keep their current value. */
+  /**
+   * Fields left out keep their current value. Resolves when the animation ends or a later command
+   * replaces it. A gesture meanwhile stops the animation on Android (the promise settles there);
+   * the iOS SDK animates on through it. Unmounting the map rejects it (`ERR_MAP_UNMOUNTED`).
+   */
   animateCamera: (camera: Partial<Camera>, options?: AnimateCameraOptions) => Promise<void>;
   fitBounds: (coordinates: LatLng[], options?: FitBoundsOptions) => Promise<void>;
   getCamera: () => Promise<Required<Camera>>;

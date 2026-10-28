@@ -161,7 +161,7 @@ flat marker's tap area is approximate.
 
 | | Android | iOS | Web |
 |---|---|---|---|
-| SDK | play-services-maps | GoogleMaps 11.x xcframework, vendored by the podspec (Google dropped CocoaPods after 10.15) | Maps JS API via `@googlemaps/js-api-loader` |
+| SDK | play-services-maps 20.1.0 by default | GoogleMaps 11.x xcframework, vendored by the podspec (Google dropped CocoaPods after 10.15), or the `GoogleMaps` pod (see below) | Maps JS API via `@googlemaps/js-api-loader` |
 | API key | `com.google.android.geo.API_KEY` manifest meta-data | `GMSApiKey` in Info.plist | `apiKey` prop |
 | Markers | `Marker` | `GMSMarker` | `AdvancedMarkerElement` (needs `mapId`; no fallback to the deprecated `google.maps.Marker`) |
 | `mapStyle` | `MapStyleOptions` | `GMSMapStyle` | `styles` (only without `mapId`) |
@@ -169,9 +169,30 @@ flat marker's tap area is approximate.
 | `mapType` | `GoogleMap.mapType` | `GMSMapView.mapType` | `mapTypeId` (`normal` → `roadmap`) |
 
 Expo's built-in config (`ios.config.googleMapsApiKey`, `android.config.googleMaps.apiKey`)
-writes both native keys, so there is no config plugin. On iOS the library hands `GMSApiKey` to
-`GMSServices` itself, right before the first map is created, so an app that writes the Info.plist
-key by other means works too; it doesn't depend on the AppDelegate patch Expo's config adds.
+writes both native keys, so the config plugin doesn't touch them. On iOS the library hands
+`GMSApiKey` to `GMSServices` itself, right before the first map is created, so an app that writes
+the Info.plist key by other means works too; it doesn't depend on the AppDelegate patch Expo's config adds.
+
+**The SDK version is an option because an app holds one copy of each SDK.** The Bounce app ships
+this library next to react-native-maps, whose Google provider links play-services-maps 19.x and
+the `GoogleMaps` pod 9.4.0. Two copies of the iOS SDK can't share one binary, and Gradle would
+silently resolve two Android versions to the newer one under react-native-maps' feet. So
+the config plugin (`app.plugin.js`) takes `android.playServicesMapsVersion` and
+`ios.googleMapsPodVersion`, and writes them where the native build files can read them, the
+standard Expo places:
+
+- Android: the Gradle property `rnGoogleMaps.playServicesMapsVersion` in `gradle.properties`.
+  `android/build.gradle` reads it after a root `ext.googlePlayServicesMapsVersion`, which stays
+  the first choice for apps that already set it.
+- iOS: `rnGoogleMaps.googleMapsPodVersion` in `Podfile.properties.json`, which the podspec reads
+  from the installation root, as expo-modules-autolinking does. When it is set, the podspec
+  depends on `GoogleMaps` at that version and skips the download and the vendored files; when it
+  isn't, nothing changes.
+
+The defaults stay the newest SDKs; the option only exists to match another library. The code uses
+no API newer than play-services-maps 19.1.0 or GoogleMaps 9.4.0: the example builds with both
+(`EXAMPLE_PLAY_SERVICES_MAPS_VERSION` / `EXAMPLE_GOOGLE_MAPS_POD_VERSION` at prebuild, see
+AGENTS.md), with no availability checks needed, in Swift 6 mode too.
 
 ## Testing
 

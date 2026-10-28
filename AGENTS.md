@@ -33,6 +33,7 @@ src/
   internal/wire.ts      flat shapes sent to native (WireMarker, WirePolyline, WirePolygon, WireCircle)
   internal/fitBounds.ts fitBounds in Web Mercator maths (SDK helpers can't do per-side padding)
   internal/webLayers.ts web marker and shape layers
+app.plugin.js           Expo config plugin entry; plugin/withGoogleMapsSdk.js picks the Maps SDK versions
 android/src/main/java/com/usebounce/googlemaps/
   RNGoogleMapsView.kt        MapView host: props, markers, camera, events, hit testing
   MapLifecycle.kt       MapView lifecycle state machine (onCreate runs exactly once)
@@ -78,6 +79,14 @@ cd android && ./gradlew :app:assembleDebug -PreactNativeDevServerPort=8082
 cd ios && xcodebuild -workspace RNGoogleMapsExample.xcworkspace -scheme RNGoogleMapsExample \
   -sdk iphonesimulator -destination "platform=iOS Simulator,name=iPhone 17 Pro" -derivedDataPath build
 npx expo start --port 8082                            # Metro (not in CI mode, which doesn't watch files)
+```
+
+To check the library still builds against the older SDKs react-native-maps links, prebuild the
+example with the config plugin's options set, run `pod install` and build as above, then prebuild
+again without them (the plugin removes its keys) to get the defaults back:
+
+```sh
+CI=1 EXAMPLE_PLAY_SERVICES_MAPS_VERSION=19.1.0 EXAMPLE_GOOGLE_MAPS_POD_VERSION=9.4.0 npx expo prebuild
 ```
 
 E2E (the app must be installed, with Metro running for debug builds):
@@ -159,13 +168,14 @@ installed side by side.
   reads the status line.
 - **Native folders in `example/` are generated** (`ios/`, `android/` are gitignored). Don't edit
   them; change `app.json`/`app.config.ts` and re-prebuild.
-- **The iOS SDK is vendored, not a pod dependency.** Google stopped publishing GoogleMaps to
-  CocoaPods at 10.15, so `ios/RNGoogleMaps.podspec` downloads the xcframework and resources bundle
+- **The iOS SDK is vendored, not a pod dependency**, unless the config plugin's
+  `ios.googleMapsPodVersion` is set (README, "Maps SDK version"). Google stopped publishing
+  GoogleMaps to CocoaPods at 10.15, so `ios/RNGoogleMaps.podspec` downloads the xcframework and resources bundle
   behind Google's Swift package into `ios/GoogleMaps/` (gitignored) at `pod install`. To upgrade,
   change the version and the checksum together, from the `binaryTarget` in
   https://github.com/googlemaps/ios-maps-sdk/blob/main/Package.swift. Delete `ios/GoogleMaps/`
   to force a re-download. A consumer app with another pod that depends on the `GoogleMaps` pod
-  (react-native-maps does) would link the SDK twice.
+  (react-native-maps does) would link the SDK twice, so it sets that option instead.
 
 ## Code gotchas
 

@@ -229,7 +229,9 @@ only paused and resumed on detach and re-attach. Re-creating it on every re-atta
 
 **SDK bugs are fixed, not passed on.** Both native SDKs can give a tap to the wrong one of
 overlapping markers: a focused pin raised above its neighbours loses the tap to one underneath.
-react-native-google-maps resolves the tap itself, so the marker drawn on top gets it.
+react-native-google-maps resolves the tap itself: of the markers under the finger, the one whose
+anchor (its position on the map) is nearest gets it, so a tap aimed at one of several dense pins
+reaches it; on equal distance, the higher `zIndex` wins.
 
 The reasoning behind each decision is in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -290,6 +292,7 @@ those today, react-native-maps is the better choice.
 | Maps SDK | play-services-maps 20.1.0, or `playServicesMapsVersion` | GoogleMaps 11.2.0 (vendored), or the `GoogleMaps` pod at `googleMapsPodVersion` | Maps JS API (latest) |
 | `padding` | SDK padding | SDK padding | only used by `fitBounds` |
 | `tappable: false` | tap falls through | tap falls through | not clickable |
+| Tap on overlapping markers | the marker whose anchor is nearest the finger, then the higher `zIndex` | same | the marker drawn on top (Maps JS gives the click to the topmost element) |
 | Icon that can't be loaded | marker hidden, or keeps its previous icon | same | image hidden |
 | `liteMode` | ✅ | – | – |
 | `zoomControlsEnabled` | ✅ | – | ✅ |

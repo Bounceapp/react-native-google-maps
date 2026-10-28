@@ -10,7 +10,7 @@ name: Marker press focuses, second press opens the store, back keeps the map
 - copyTextFrom:
     id: status
 - evalScript: ${output.focused = maestro.copiedText.match(/focused:(s\d+)/)[1]}
-# The focused marker is drawn on top, so tapping the same spot hits it again.
+# The tap went to the marker whose anchor is nearest this spot, so the same spot hits it again.
 - tapOn: "Store 7(\\. )?"
 - extendedWaitUntil:
     visible:

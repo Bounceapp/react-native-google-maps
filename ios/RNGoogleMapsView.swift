@@ -452,17 +452,20 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   // MARK: - GMSMapViewDelegate
 
   func mapView(_ mapView: GMSMapView, didTap marker: GMSMarker) -> Bool {
-    // The iOS SDK ignores zIndex when picking between overlapping markers, so a focused pin
-    // drawn on top can lose the tap to a neighbour underneath. Pick the topmost one ourselves.
-    let winner = touches.location.flatMap { topmostMarker(at: $0, in: mapView, sdkChoice: marker) } ?? marker
+    // The iOS SDK picks between overlapping markers by its own rules (zIndex ignored), so a tap
+    // aimed at one pin can land on a neighbour whose icon overlaps it. Pick the nearest one ourselves.
+    let winner = touches.location.flatMap { nearestMarker(at: $0, in: mapView, sdkChoice: marker) } ?? marker
     if let id = winner.userData as? String { onMarkerPress(["id": id]) }
     // Returning true skips the SDK's default: centring the camera and opening an info window.
     return true
   }
 
-  private func topmostMarker(at point: CGPoint, in mapView: GMSMapView, sdkChoice: GMSMarker) -> GMSMarker? {
+  /// Of the tappable markers whose icon contains `point`, the one whose anchor is nearest to it
+  /// (see `nearestCandidate`).
+  private func nearestMarker(at point: CGPoint, in mapView: GMSMapView, sdkChoice: GMSMarker) -> GMSMarker? {
     // The markers under the finger, oldest first (forEach's order).
     var hits: [GMSMarker] = []
+    var candidates: [TapCandidate<Int>] = []
     markers.forEach { data, marker in
       guard marker.map != nil, data.tappable else { return }
       let size = marker.icon?.size ?? defaultMarkerSize
@@ -471,11 +474,10 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       let rotation = marker.rotation - (marker.isFlat ? mapView.camera.bearing : 0)
       guard markerContains(point, anchorPoint: anchor, size: size, groundAnchor: marker.groundAnchor, rotation: rotation)
       else { return }
+      candidates.append(TapCandidate(id: hits.count, distance: squaredDistance(point, anchor), zIndex: marker.zIndex))
       hits.append(marker)
     }
-    let winner = topmostCandidate(
-      hits.indices.map { TapCandidate(id: $0, zIndex: hits[$0].zIndex) },
-      sdkChoice: hits.firstIndex { $0 === sdkChoice })
+    let winner = nearestCandidate(candidates, sdkChoice: hits.firstIndex { $0 === sdkChoice })
     return winner.map { hits[$0] }
   }
 

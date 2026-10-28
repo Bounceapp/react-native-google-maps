@@ -25,19 +25,30 @@ func markerContains(_ point: CGPoint, anchorPoint: CGPoint, size: CGSize, ground
 /// A marker under the finger, for picking which one a tap belongs to.
 struct TapCandidate<ID: Equatable> {
   let id: ID
+  /// Squared distance from the finger to the marker's anchor point: only the order matters.
+  let distance: CGFloat
   let zIndex: Int32
 }
 
-/// The marker a tap belongs to among `candidates`, given oldest first: the highest zIndex; on a tie
-/// the SDK's own choice, else the most recently added. Same rule as Android's `topmostHit`.
-func topmostCandidate<ID: Equatable>(_ candidates: [TapCandidate<ID>], sdkChoice: ID?) -> ID? {
+/// Squared distance between two screen points, for `TapCandidate.distance`.
+func squaredDistance(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+  (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)
+}
+
+/// The marker a tap belongs to among `candidates`, given oldest first: the one whose anchor is
+/// nearest the finger; on equal distance the highest zIndex, then the SDK's own choice, else the
+/// most recently added. Same rule as Android's `nearestHit`.
+func nearestCandidate<ID: Equatable>(_ candidates: [TapCandidate<ID>], sdkChoice: ID?) -> ID? {
   var best: TapCandidate<ID>?
   for candidate in candidates {
     guard let current = best else {
       best = candidate
       continue
     }
-    if candidate.zIndex > current.zIndex || (candidate.zIndex == current.zIndex && current.id != sdkChoice) {
+    if candidate.distance < current.distance
+      || (candidate.distance == current.distance && candidate.zIndex > current.zIndex)
+      || (candidate.distance == current.distance && candidate.zIndex == current.zIndex && current.id != sdkChoice)
+    {
       best = candidate
     }
   }

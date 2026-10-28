@@ -59,28 +59,38 @@ final class GeometryTests: XCTestCase {
     XCTAssertFalse(markerContains(CGPoint(x: 100, y: 70), anchorPoint: anchor, size: size, groundAnchor: bottom, rotation: 90))
   }
 
-  private func candidates(_ zIndexes: [Int32]) -> [TapCandidate<Int>] {
-    zIndexes.enumerated().map { TapCandidate(id: $0.offset, zIndex: $0.element) }
+  /// Candidates oldest first, their ids their index.
+  private func candidates(_ values: [(distance: CGFloat, zIndex: Int32)]) -> [TapCandidate<Int>] {
+    values.enumerated().map { TapCandidate(id: $0.offset, distance: $0.element.distance, zIndex: $0.element.zIndex) }
   }
 
-  func testTapGoesToTheHighestZIndex() {
-    XCTAssertEqual(topmostCandidate(candidates([0, 10, 0]), sdkChoice: 0), 1)
-    XCTAssertEqual(topmostCandidate(candidates([-1, 0]), sdkChoice: 0), 1)
+  func testSquaredDistance() {
+    XCTAssertEqual(squaredDistance(CGPoint(x: 1, y: 2), CGPoint(x: 4, y: 6)), 25)
   }
 
-  func testSDKChoiceKeepsATieWhateverItsPlace() {
+  func testTapGoesToTheNearestAnchorOverAHigherZIndex() {
+    XCTAssertEqual(nearestCandidate(candidates([(25, 0), (225, 10)]), sdkChoice: 1), 0)
+    XCTAssertEqual(nearestCandidate(candidates([(225, 10), (4, 0), (25, 0)]), sdkChoice: 0), 1)
+  }
+
+  func testADistanceTieGoesToTheHighestZIndex() {
+    XCTAssertEqual(nearestCandidate(candidates([(50, 0), (50, 10), (50, 0)]), sdkChoice: 0), 1)
+    XCTAssertEqual(nearestCandidate(candidates([(50, -1), (50, 0)]), sdkChoice: 0), 1)
+  }
+
+  func testSDKChoiceKeepsAFullTieWhateverItsPlace() {
     for sdkChoice in 0..<3 {
-      XCTAssertEqual(topmostCandidate(candidates([0, 0, 0]), sdkChoice: sdkChoice), sdkChoice)
+      XCTAssertEqual(nearestCandidate(candidates([(50, 0), (50, 0), (50, 0)]), sdkChoice: sdkChoice), sdkChoice)
     }
   }
 
-  func testATieWithoutTheSDKChoiceGoesToTheMostRecentlyAdded() {
+  func testAFullTieWithoutTheSDKChoiceGoesToTheMostRecentlyAdded() {
     // E.g. the SDK picked a marker whose box doesn't contain the finger.
-    XCTAssertEqual(topmostCandidate(candidates([0, 0, 0]), sdkChoice: nil), 2)
-    XCTAssertEqual(topmostCandidate(candidates([0, 0, 0]), sdkChoice: 7), 2)
+    XCTAssertEqual(nearestCandidate(candidates([(50, 0), (50, 0), (50, 0)]), sdkChoice: nil), 2)
+    XCTAssertEqual(nearestCandidate(candidates([(50, 0), (50, 0), (50, 0)]), sdkChoice: 7), 2)
   }
 
   func testNoCandidateNoMarker() {
-    XCTAssertNil(topmostCandidate(candidates([]), sdkChoice: 0))
+    XCTAssertNil(nearestCandidate(candidates([]), sdkChoice: 0))
   }
 }

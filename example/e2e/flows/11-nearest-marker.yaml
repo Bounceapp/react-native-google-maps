@@ -1,0 +1,22 @@
+appId: ${APP_ID}
+name: A tap on overlapping markers goes to the one whose anchor is nearest
+---
+- runFlow: ../subflows/open-map.yaml
+- tapOn:
+    id: tap-pins
+- extendedWaitUntil:
+    visible: "Near pin(\\. )?"
+    timeout: 5000
+# Maestro taps an element's centre, which is the anchor of these centre-anchored pins. Near's anchor
+# is also on Wide's icon, which has the higher zIndex: the nearer anchor wins anyway.
+- tapOn: "Near pin(\\. )?"
+- extendedWaitUntil:
+    visible:
+      text: ".*event:marker:near.*"
+    timeout: 5000
+# Wide's own anchor is off Near's icon, so a tap there is Wide's.
+- tapOn: "Wide pin(\\. )?"
+- extendedWaitUntil:
+    visible:
+      text: ".*event:marker:wide.*"
+    timeout: 5000

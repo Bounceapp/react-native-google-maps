@@ -27,7 +27,9 @@ const MAP_TYPES: MapType[] = ['normal', 'satellite', 'hybrid', 'terrain'];
 const NEVER_LOADS = { uri: 'https://192.0.2.1/pin.png' };
 
 // For the tap tests, north of every store: "Ghost" isn't tappable, and neither is "Cover", which
-// lies on top of the tappable "Base".
+// lies on top of the tappable "Base". "Wide" is drawn over all of "Near" (its anchor 0.01° east,
+// about 30 dp at zoom 12), so a tap on Near's anchor is on both and goes to the nearer anchor, Near,
+// although Wide has the higher zIndex.
 const TAP_PINS: MarkerData[] = [
   {
     id: 'ghost',
@@ -49,6 +51,22 @@ const TAP_PINS: MarkerData[] = [
     coordinate: { latitude: 38.77, longitude: -9.1 },
     icon: PINS.green,
     accessibilityLabel: 'Base pin',
+  },
+  {
+    id: 'near',
+    coordinate: { latitude: 38.77, longitude: -9.17 },
+    icon: PINS.green,
+    anchor: { x: 0.5, y: 0.5 },
+    accessibilityLabel: 'Near pin',
+  },
+  {
+    id: 'wide',
+    coordinate: { latitude: 38.77, longitude: -9.16 },
+    icon: PINS.orange,
+    iconSize: { width: 100, height: 40 },
+    anchor: { x: 0.5, y: 0.5 },
+    zIndex: 5,
+    accessibilityLabel: 'Wide pin',
   },
 ];
 

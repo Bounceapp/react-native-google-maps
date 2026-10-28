@@ -148,10 +148,17 @@ the iOS SDK 11.2.0, with our resolution switched off: the flow fails on both. Si
 (zIndex set at creation, or raised later) went to the right marker, so the SDKs' rule isn't plain
 creation order, but the focus case is the one Bounce has.
 
-So on a marker tap the views pick the marker themselves: the topmost (zIndex) tappable marker
-whose icon, anchored and rotated as drawn, contains the finger; on a tie, the SDK's choice, else
-the most recently added marker. Since the SDK's choice wins a tie, a second tap on two markers
-with the same zIndex can switch between them (the Android SDK cycles through overlapping markers). iOS
+So on a marker tap the views pick the marker themselves. Of the tappable markers whose icon,
+anchored and rotated as drawn, contains the finger, the one whose anchor point (the marker's
+position on screen) is nearest to it wins; on equal distance, the higher zIndex; then the SDK's
+choice, else the most recently added marker. Nearest, not topmost: with dense pins (Bounce's store
+map) a tap aimed at one pin often lands on a neighbour whose icon overlaps it, and "topmost" gives
+it to the neighbour. The focus case still works, since the focused pin was the nearest one when it
+was tapped and its anchor doesn't move. The cost is one squared distance per marker under the
+finger, from the screen point the hit test computes anyway. Since the SDK's choice wins a full tie,
+a second tap on two markers at the same spot with the same zIndex can switch between them (the
+Android SDK cycles through overlapping markers). Web doesn't do this: Maps JS gives a click to the
+topmost marker element, and resolving it ourselves would mean catching clicks on the whole map. iOS
 already skips untappable markers (`isTappable`); Android's SDK has no such setting, so a tap the
 SDK gives to an untappable marker goes to a tappable one underneath, or else to `onPress` with the
 touched coordinate. Flat markers turn with the map's bearing; tilt is ignored, so on a tilted map a

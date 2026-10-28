@@ -204,9 +204,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   /**
-   * The marker a tap belongs to, or null for the map. The SDK ignores zIndex between overlapping
-   * markers (a focused pin can lose the tap to a neighbour underneath) and has no untappable
-   * markers, so pick ourselves: the topmost tappable marker under the finger.
+   * The marker a tap belongs to, or null for the map. The SDK's pick between overlapping markers can
+   * miss the one aimed at (it ignores zIndex) and it has no untappable markers, so pick ourselves:
+   * the tappable marker under the finger whose anchor is nearest to it (see [nearestHit]).
    */
   private fun markerAtTouch(map: GoogleMap, sdkChoice: String?): String? {
     val tappable = { id: String -> markers.data(id)?.tappable != false }
@@ -231,7 +231,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       )
     }
     // Nothing of ours under the finger: the SDK hit-tests a slightly larger area than the icon.
-    return tapTarget(topmostHit(boxes, touchX, touchY, sdkChoice), sdkChoice, tappable)
+    return tapTarget(nearestHit(boxes, touchX, touchY, sdkChoice), sdkChoice, tappable)
   }
 
   private fun touchCoordinate(map: GoogleMap): LatLng? =

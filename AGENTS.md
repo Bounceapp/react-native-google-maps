@@ -39,7 +39,7 @@ android/src/main/java/com/usebounce/googlemaps/
   MapLifecycle.kt       MapView lifecycle state machine (onCreate runs exactly once)
   MapHostWiring.kt      feeds it: attach/detach debounce, host lifecycle, drop (unit tested)
   FeatureLayer.kt       id → SDK object registry (pure, unit tested)
-  MarkerHitTest.kt      zIndex-aware tap resolution (pure, unit tested)
+  MarkerHitTest.kt      nearest-anchor tap resolution (pure, unit tested)
   IconLoader.kt         process-wide icon cache
   Records.kt            @OptimizedRecord types matching src/internal/wire.ts
 ios/
@@ -200,9 +200,11 @@ installed side by side.
   `[unowned self]` capture can't be formed on an object that is deallocating: ObjC fatal error,
   app gone. `deinit` only calls `mapView?.clear()`, which releases every overlay.
 - **Both native SDKs can give a tap to the wrong one of overlapping markers.** Our hit testing in
-  `MarkerHitTest.kt` / `topmostMarker` (iOS) fixes this, and on Android also lets taps through
+  `MarkerHitTest.kt` (`nearestHit`) / `nearestMarker` (iOS) gives it to the marker whose anchor is
+  nearest the finger, then the higher zIndex, and on Android also lets taps through
   untappable markers. Don't remove it: `02-marker-press.yaml` fails without it (see DESIGN.md,
-  "Marker taps"). Synthetic overlaps don't show the bug, so don't conclude from those.
+  "Marker taps"), and `11-nearest-marker.yaml` checks the nearest-anchor rule. Synthetic overlaps
+  don't show the SDK bug, so don't conclude from those.
 - **Maps JS swallows a second click within the double-click window** (about 300 ms). Web tests
   wait 400 ms between taps on the same marker.
 - **Android records need `@OptimizedRecord`**, otherwise Expo converts them by reflection (slow,

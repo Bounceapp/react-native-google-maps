@@ -42,6 +42,8 @@ class RNGoogleMapsModule : Module() {
       Prop("rotateEnabled") { view: RNGoogleMapsView, value: Boolean? -> view.rotateEnabled = value ?: true }
       Prop("tiltEnabled") { view: RNGoogleMapsView, value: Boolean? -> view.tiltEnabled = value ?: true }
       Prop("zoomControlsEnabled") { view: RNGoogleMapsView, value: Boolean? -> view.zoomControlsEnabled = value ?: false }
+      Prop("buildingsEnabled") { view: RNGoogleMapsView, value: Boolean? -> view.buildingsEnabled = value ?: true }
+      Prop("compassEnabled") { view: RNGoogleMapsView, value: Boolean? -> view.compassEnabled = value ?: true }
 
       OnViewDidUpdateProps { view -> view.onPropsUpdated() }
       OnViewDestroys { view -> view.destroy() }

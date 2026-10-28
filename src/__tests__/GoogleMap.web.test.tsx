@@ -139,6 +139,12 @@ describe('GoogleMap (web)', () => {
     expect(map.options).toMatchObject({ zoomControl: true, zoomControlOptions: { position: 3 } });
   });
 
+  it('accepts buildingsEnabled and compassEnabled without passing them to Maps JS', async () => {
+    const { map } = await mount({ buildingsEnabled: false, compassEnabled: false });
+    expect(map.options).not.toHaveProperty('buildingsEnabled');
+    expect(map.options).not.toHaveProperty('compassEnabled');
+  });
+
   it('rejects ref commands once unmounted', async () => {
     const { ref, unmount } = await mount();
     const handle = ref.current!;

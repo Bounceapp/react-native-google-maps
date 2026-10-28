@@ -19,6 +19,8 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   var zoomEnabled = true
   var rotateEnabled = true
   var tiltEnabled = true
+  var buildingsEnabled = true
+  var compassEnabled = true
 
   let onMapReady = EventDispatcher()
   let onMapPress = EventDispatcher()
@@ -166,6 +168,9 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     var zoomEnabled = true
     var rotateEnabled = true
     var tiltEnabled = true
+    var buildingsEnabled = true
+    // The SDK hides the compass by default; the prop shows it, as on Android.
+    var compassEnabled = false
   }
 
   /// Sets only what changed: every prop batch comes through here, and the SDK setters aren't free
@@ -181,7 +186,9 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       scrollEnabled: scrollEnabled,
       zoomEnabled: zoomEnabled,
       rotateEnabled: rotateEnabled,
-      tiltEnabled: tiltEnabled
+      tiltEnabled: tiltEnabled,
+      buildingsEnabled: buildingsEnabled,
+      compassEnabled: compassEnabled
     )
     if next.mapStyle != applied.mapStyle { applyMapStyle(next.mapStyle, to: mapView) }
     if next.mapType != applied.mapType { mapView.mapType = next.mapType }
@@ -194,6 +201,8 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     if next.zoomEnabled != applied.zoomEnabled { mapView.settings.zoomGestures = next.zoomEnabled }
     if next.rotateEnabled != applied.rotateEnabled { mapView.settings.rotateGestures = next.rotateEnabled }
     if next.tiltEnabled != applied.tiltEnabled { mapView.settings.tiltGestures = next.tiltEnabled }
+    if next.buildingsEnabled != applied.buildingsEnabled { mapView.isBuildingsEnabled = next.buildingsEnabled }
+    if next.compassEnabled != applied.compassEnabled { mapView.settings.compassButton = next.compassEnabled }
     applied = next
   }
 

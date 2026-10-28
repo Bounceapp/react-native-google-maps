@@ -112,6 +112,18 @@ test('map type switches without errors', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+// Maps JS has no compass and no 3D-building toggle: the props are accepted and change nothing.
+test('buildingsEnabled and compassEnabled are accepted without errors', async ({ page }) => {
+  const errors = await openMap(page);
+  await page.getByTestId('rotate').click();
+  await page.getByTestId('map-ui').click();
+  await expect(status(page)).toContainText('ui:lean');
+  await page.getByTestId('map-ui').click();
+  await expect(status(page)).toContainText('ui:full');
+  await expect(page.locator('gmp-advanced-marker')).toHaveCount(300);
+  expect(errors).toEqual([]);
+});
+
 // Inside the example's service area (AREA in src/stores.ts), not in its hole.
 const AREA_POINT = { latitude: 38.79, longitude: -9.18 };
 const CENTER = { latitude: 38.7223, longitude: -9.1393 };

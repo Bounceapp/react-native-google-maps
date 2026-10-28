@@ -64,6 +64,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   var rotateEnabled = true
   var tiltEnabled = true
   var zoomControlsEnabled = false
+  var buildingsEnabled = true
+  var compassEnabled = true
 
   private val onMapReady by EventDispatcher<Map<String, Any?>>()
   private val onMapPress by EventDispatcher<Map<String, Any?>>()
@@ -285,6 +287,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val minZoom: Double? = null,
     val maxZoom: Double? = null,
     val showsUserLocation: Boolean? = null,
+    val buildingsEnabled: Boolean? = null,
   )
 
   private fun applyProps(map: GoogleMap) {
@@ -300,6 +303,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       minZoom = minZoom,
       maxZoom = maxZoom,
       showsUserLocation = showsUserLocation && hasLocationPermission(),
+      buildingsEnabled = buildingsEnabled,
     )
     // Some of these setters re-render the map, so only call them when something changed.
     if (next.mapStyle != applied.mapStyle) map.setMapStyle(next.mapStyle?.let(::MapStyleOptions))
@@ -311,6 +315,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       next.maxZoom?.let { map.setMaxZoomPreference(it.toFloat()) }
     }
     if (next.showsUserLocation != applied.showsUserLocation) setMyLocationEnabled(map, next.showsUserLocation == true)
+    if (next.buildingsEnabled != applied.buildingsEnabled) map.isBuildingsEnabled = next.buildingsEnabled == true
     applied = next
 
     with(map.uiSettings) {
@@ -319,6 +324,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       isRotateGesturesEnabled = rotateEnabled
       isTiltGesturesEnabled = tiltEnabled
       isZoomControlsEnabled = zoomControlsEnabled
+      isCompassEnabled = compassEnabled
     }
   }
 

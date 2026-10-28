@@ -158,6 +158,17 @@ describe('GoogleMap (native)', () => {
     expect(mockNative.props.mapType).toBe('satellite');
   });
 
+  it('passes buildingsEnabled and compassEnabled through, before ready and on change', async () => {
+    const { rerender } = await render(
+      <GoogleMap initialCamera={CAMERA} buildingsEnabled={false} compassEnabled={false} />
+    );
+    expect(mockNative.props).toMatchObject({ buildingsEnabled: false, compassEnabled: false });
+
+    await fire('onMapReady');
+    await rerender(<GoogleMap initialCamera={CAMERA} buildingsEnabled compassEnabled />);
+    expect(mockNative.props).toMatchObject({ buildingsEnabled: true, compassEnabled: true });
+  });
+
   it('warns in development about an unknown mapType', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const { rerender } = await render(<GoogleMap initialCamera={CAMERA} mapType="satellite" />);

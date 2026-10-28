@@ -21,6 +21,8 @@ public class RNGoogleMapsModule: Module {
       Prop("zoomEnabled") { (view: RNGoogleMapsView, value: Bool?) in view.zoomEnabled = value ?? true }
       Prop("rotateEnabled") { (view: RNGoogleMapsView, value: Bool?) in view.rotateEnabled = value ?? true }
       Prop("tiltEnabled") { (view: RNGoogleMapsView, value: Bool?) in view.tiltEnabled = value ?? true }
+      Prop("buildingsEnabled") { (view: RNGoogleMapsView, value: Bool?) in view.buildingsEnabled = value ?? true }
+      Prop("compassEnabled") { (view: RNGoogleMapsView, value: Bool?) in view.compassEnabled = value ?? true }
 
       OnViewDidUpdateProps { (view: RNGoogleMapsView) in view.onPropsUpdated() }
 

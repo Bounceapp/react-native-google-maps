@@ -168,6 +168,17 @@ export type GoogleMapProps = {
   tiltEnabled?: boolean;
   /** Android and web: the +/- buttons. */
   zoomControlsEnabled?: boolean;
+  /**
+   * 3D buildings at high zoom. Defaults to `true`. Ignored on web: Maps JS has no 3D buildings on
+   * raster maps.
+   */
+  buildingsEnabled?: boolean;
+  /**
+   * The compass button, shown while the map is rotated or tilted; tapping it resets the bearing.
+   * Defaults to `true` on Android and iOS. The iOS SDK hides it by default, so iOS shows it unless
+   * this is `false`. Ignored on web: Maps JS has no compass.
+   */
+  compassEnabled?: boolean;
   /** Web only: the corner the zoom buttons sit in. Defaults to bottom right. */
   zoomControlsPosition?: 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
   /** Android only: static bitmap map, set at creation. */

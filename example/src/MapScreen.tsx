@@ -65,6 +65,8 @@ export function MapScreen({ navigation, route }: Props) {
   const [status, setStatus] = useState('loading');
   const [lastEvent, setLastEvent] = useState('none');
   const [tapPins, setTapPins] = useState(false);
+  // "lean" turns off 3D buildings and the compass, like the react-native-maps arm in Bounce.
+  const [mapUi, setMapUi] = useState<'full' | 'lean'>('full');
   // How the last slow animateCamera call settled; a gesture during it must not leave it hanging.
   const [animation, setAnimation] = useState('idle');
   // An extra pin created with an icon that never loads, then switched to a loaded one.
@@ -190,6 +192,8 @@ export function MapScreen({ navigation, route }: Props) {
         mapType={mapType}
         zoomControlsEnabled={Platform.OS === 'web'}
         zoomControlsPosition="topRight"
+        buildingsEnabled={mapUi === 'full'}
+        compassEnabled={mapUi === 'full'}
         padding={{ top: 0, right: 0, bottom: 140, left: 0 }}
         onMapReady={() => setStatus('ready')}
         onPress={() => {
@@ -209,7 +213,7 @@ export function MapScreen({ navigation, route }: Props) {
 
       <View style={styles.panel}>
         <Text testID="status" style={styles.status}>
-          {`status:${status} markers:${markers.length} focused:${focusedId ?? '-'} event:${lastEvent} type:${mapType} shapes:${polygons.length + circles.length} animation:${animation}`}
+          {`status:${status} markers:${markers.length} focused:${focusedId ?? '-'} event:${lastEvent} type:${mapType} shapes:${polygons.length + circles.length} animation:${animation} ui:${mapUi}`}
         </Text>
         <View style={styles.row}>
           <Button
@@ -264,6 +268,16 @@ export function MapScreen({ navigation, route }: Props) {
             onPress={() =>
               setMapType((t) => MAP_TYPES[(MAP_TYPES.indexOf(t) + 1) % MAP_TYPES.length])
             }
+          />
+          <Button
+            title={`UI: ${mapUi}`}
+            testID="map-ui"
+            onPress={() => setMapUi((v) => (v === 'full' ? 'lean' : 'full'))}
+          />
+          <Button
+            title="Rotate"
+            testID="rotate"
+            onPress={() => void mapRef.current!.animateCamera({ bearing: 90 }, { duration: 0 })}
           />
           <Button title="Tap pins" testID="tap-pins" onPress={() => setTapPins((v) => !v)} />
           <Button

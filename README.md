@@ -205,7 +205,7 @@ All props and types, with docs, are in [`src/types.ts`](src/types.ts).
 |---|---|
 | **Data** | `markers`, `polylines`, `polygons`, `circles`: arrays of plain objects keyed by `id` |
 | **Camera** | `initialCamera` (`center`, `zoom`, `bearing`, `tilt`), `padding`, `minZoom`, `maxZoom` |
-| **Look** | `mapType` (`normal`, `satellite`, `hybrid`, `terrain`), `mapId`, `mapStyle`, `liteMode` (Android) |
+| **Look** | `mapType` (`normal`, `satellite`, `hybrid`, `terrain`), `mapId`, `mapStyle`, `liteMode` (Android), `buildingsEnabled` (native), `compassEnabled` (native) |
 | **Gestures** | `scrollEnabled`, `zoomEnabled`, `rotateEnabled`, `tiltEnabled`, `zoomControlsEnabled`, `zoomControlsPosition` (web), `gestureHandling` (web) |
 | **Location** | `showsUserLocation` (native, needs the location permission) |
 | **Events** | `onMapReady`, `onPress`, `onMarkerPress`, `onCameraMoveStart`, `onCameraIdle` |
@@ -257,6 +257,8 @@ those today, react-native-maps is the better choice.
 | `liteMode` | ✅ | – | – |
 | `zoomControlsEnabled` | ✅ | – | ✅ |
 | `zoomControlsPosition` | – (bottom right) | – | ✅ |
+| `buildingsEnabled` | ✅ | ✅ | – (raster maps have no 3D buildings) |
+| `compassEnabled` | ✅ (default `true`) | ✅ (default `true`, while the SDK's own default hides it) | – (Maps JS has no compass) |
 | `showsUserLocation` | ✅ (needs permission) | ✅ (needs permission) | – |
 | `mapStyle` | ignored when `mapId` is set | same | same, and markers need a `mapId`, so a styled map with markers uses cloud styling |
 | `mapType` | ✅ | ✅ | ✅ (with a `mapId`, satellite and hybrid switch to raster rendering and take a moment to load) |

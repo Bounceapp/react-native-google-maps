@@ -12,6 +12,7 @@ import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,9 +36,8 @@ internal object IconLoader {
   private val cache = object : LruCache<String, Icon>((Runtime.getRuntime().maxMemory() / 16).toInt()) {
     override fun sizeOf(key: String, value: Icon) = value.bytes
   }
-  private val inFlight = HashMap<String, Deferred<Icon?>>()
   // The loader's own scope: a load several maps wait for must not end when one of them goes.
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val inFlight = SharedLoads<String, Icon?>(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
   // Downloads get a few threads of their own, so slow servers can't hold up bundled pins.
   private val network = Dispatchers.IO.limitedParallelism(4)
 
@@ -53,16 +53,7 @@ internal object IconLoader {
     cache.get(cacheKey)?.let { return it }
     // The shared scope outlives the caller, so it must not hold the caller's (Activity) context.
     val appContext = context.applicationContext
-    val load = inFlight.getOrPut(cacheKey) {
-      scope.async {
-        try {
-          fetch(appContext, icon, density)?.also { cache.put(cacheKey, it) }
-        } finally {
-          inFlight.remove(cacheKey)
-        }
-      }
-    }
-    return load.await()
+    return inFlight.load(cacheKey) { fetch(appContext, icon, density)?.also { cache.put(cacheKey, it) } }
   }
 
   /** Frees cached icons under memory pressure. Markers keep the descriptors they show. */
@@ -140,5 +131,29 @@ internal object IconLoader {
     return Bitmap.createScaledBitmap(bitmap, width, height, true).also {
       if (it !== bitmap) bitmap.recycle()
     }
+  }
+}
+
+/** Runs one load per key at a time in [scope]; callers of a key already loading share its result. */
+internal class SharedLoads<K, V>(private val scope: CoroutineScope) {
+  private val inFlight = HashMap<K, Deferred<V>>()
+
+  val size get() = inFlight.size
+
+  @MainThread
+  suspend fun load(key: K, fetch: suspend () -> V): V {
+    // Started only once stored: on an immediate dispatcher a fetch that doesn't suspend would run
+    // its `finally` inside getOrPut, before the entry exists, and leave it there for good.
+    val load = inFlight.getOrPut(key) {
+      scope.async(start = CoroutineStart.LAZY) {
+        try {
+          fetch()
+        } finally {
+          inFlight.remove(key)
+        }
+      }
+    }
+    load.start()
+    return load.await()
   }
 }

@@ -41,11 +41,67 @@ struct IconRecord: Record {
   var key: String { "\(uri)|\(width)|\(height)|\(scale)" }
 }
 
+enum AppearAnimation: String, Enumerable {
+  case none
+  case pop
+}
+
+enum ViewNodeType: String, Enumerable {
+  case view
+  case text
+  case image
+}
+
+enum FlexDirection: String, Enumerable {
+  case row
+  case column
+}
+
+/// One node of a marker's iconView, as src/internal/wire.ts's WireViewNode: a flat pre-order list.
+struct MarkerViewNodeRecord: Record {
+  @Field var type: ViewNodeType = .view
+  @Field var childCount: Int = 0
+  @Field var width: Double = -1
+  @Field var height: Double = -1
+  @Field var flexDirection: FlexDirection = .column
+  @Field var gap: Double = 0
+  @Field var paddingTop: Double = 0
+  @Field var paddingRight: Double = 0
+  @Field var paddingBottom: Double = 0
+  @Field var paddingLeft: Double = 0
+  @Field var backgroundColor: Double = 0
+  @Field var borderRadius: Double = 0
+  @Field var borderWidth: Double = 0
+  @Field var borderColor: Double = 0
+  @Field var shadowColor: Double = 0
+  @Field var shadowOpacity: Double = 0
+  @Field var shadowRadius: Double = 0
+  @Field var shadowOffsetX: Double = 0
+  @Field var shadowOffsetY: Double = 0
+  @Field var text: String = ""
+  @Field var fontSize: Double = 14
+  @Field var fontFamily: String?
+  @Field var letterSpacing: Double = 0
+  @Field var lineHeight: Double = -1
+  @Field var color: Double = 0
+  @Field var image: IconRecord?
+
+  /// Everything that changes the drawing, so equal trees share one rendered image.
+  var key: String {
+    "\(type.rawValue),\(childCount),\(width),\(height),\(flexDirection.rawValue),\(gap),\(paddingTop),\(paddingRight),"
+      + "\(paddingBottom),\(paddingLeft),\(backgroundColor),\(borderRadius),\(borderWidth),\(borderColor),\(shadowColor),"
+      + "\(shadowOpacity),\(shadowRadius),\(shadowOffsetX),\(shadowOffsetY),\(text.count):\(text),\(fontSize),"
+      + "\(fontFamily ?? ""),\(letterSpacing),\(lineHeight),\(color),\(image?.key ?? "")"
+  }
+}
+
 struct MarkerRecord: Record {
   @Field(.required) var id: String = ""
   @Field(.required) var latitude: Double = 0
   @Field(.required) var longitude: Double = 0
   @Field var icon: IconRecord?
+  @Field var iconView: [MarkerViewNodeRecord] = []
+  @Field var appearAnimation: AppearAnimation = .none
   @Field var anchorX: Double = 0.5
   @Field var anchorY: Double = 1
   @Field var zIndex: Double = 0
@@ -56,6 +112,12 @@ struct MarkerRecord: Record {
   @Field var accessibilityLabel: String?
   // Web only: classic markers have no collision behaviour.
   @Field var collisionBehavior: String?
+
+  /// What the marker looks like, its iconView or its icon; nil for the SDK's default pin.
+  var lookKey: String? {
+    if !iconView.isEmpty { return "view|" + iconView.map(\.key).joined(separator: ";") }
+    return icon?.key
+  }
 }
 
 struct PolylineRecord: Record {

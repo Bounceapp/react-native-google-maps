@@ -1,4 +1,11 @@
-import { toWireCircle, toWireMarker, toWirePolygon, toWirePolyline } from '../internal/wire';
+import {
+  toWireCircle,
+  toWireMarker,
+  toWirePolygon,
+  toWirePolyline,
+  toWireViewNodes,
+} from '../internal/wire';
+import type { MarkerViewNode } from '../types';
 
 jest.mock('react-native', () => ({
   Image: {
@@ -47,6 +54,8 @@ describe('toWireMarker', () => {
       latitude: 1,
       longitude: 2,
       icon: null,
+      iconView: [],
+      appearAnimation: 'none',
       anchorX: 0.5,
       anchorY: 1,
       zIndex: 0,
@@ -107,6 +116,103 @@ describe('toWireMarker', () => {
       accessibilityLabel: 'Store',
       collisionBehavior: 'requiredAndHidesOptional',
     });
+  });
+});
+
+describe('toWireViewNodes', () => {
+  const pill: MarkerViewNode = {
+    type: 'view',
+    style: {
+      flexDirection: 'row',
+      gap: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      backgroundColor: '#ff0000',
+    },
+    children: [
+      { type: 'image', source: 101, style: { width: 16, height: 16, tintColor: '#ff0000' } },
+      { type: 'text', text: '5 min', style: { fontFamily: 'Inter', fontSize: 12, lineHeight: 18 } },
+    ],
+  };
+
+  it('flattens the tree in pre-order with the child count of each node', () => {
+    const nodes = toWireViewNodes({
+      type: 'view',
+      children: [{ type: 'view', children: [{ type: 'text', text: 'a' }] }, pill],
+    });
+    expect(nodes.map((n) => [n.type, n.childCount])).toEqual([
+      ['view', 2],
+      ['view', 1],
+      ['text', 0],
+      ['view', 2],
+      ['image', 0],
+      ['text', 0],
+    ]);
+  });
+
+  it('maps view, image and text fields', () => {
+    const [view, image, text] = toWireViewNodes(pill);
+    expect(view).toMatchObject({
+      flexDirection: 'row',
+      gap: 4,
+      paddingTop: 4,
+      paddingBottom: 4,
+      paddingLeft: 8,
+      paddingRight: 8,
+      backgroundColor: 0xffff0000,
+      width: -1,
+      height: -1,
+    });
+    expect(image).toMatchObject({
+      width: 16,
+      height: 16,
+      color: 0xffff0000,
+      image: { uri: 'asset_101', width: 16, height: 16, scale: 2 },
+    });
+    expect(text).toMatchObject({
+      text: '5 min',
+      fontFamily: 'Inter',
+      fontSize: 12,
+      lineHeight: 18,
+      color: 0xff000000,
+    });
+  });
+
+  it('lets the specific padding win over the axis and the shorthand', () => {
+    const [view] = toWireViewNodes({
+      type: 'view',
+      style: { padding: 1, paddingHorizontal: 2, paddingLeft: 3 },
+    });
+    expect(view).toMatchObject({
+      paddingTop: 1,
+      paddingBottom: 1,
+      paddingRight: 2,
+      paddingLeft: 3,
+    });
+  });
+
+  it('marks an image whose source cannot be resolved', () => {
+    resolveAssetSource.mockReturnValueOnce(null);
+    const [, image] = toWireViewNodes({
+      type: 'view',
+      children: [{ type: 'image', source: { uri: '' }, style: { width: 1, height: 1 } }],
+    });
+    expect(image.image).toBeNull();
+  });
+
+  it('replaces the icon on a marker, which is then not resolved', () => {
+    resolveAssetSource.mockClear();
+    const wire = toWireMarker({
+      id: 'a',
+      coordinate: { latitude: 0, longitude: 0 },
+      icon: 7,
+      iconView: { type: 'text', text: 'x' },
+      appearAnimation: 'pop',
+    });
+    expect(wire.icon).toBeNull();
+    expect(wire.iconView).toHaveLength(1);
+    expect(wire.appearAnimation).toBe('pop');
+    expect(resolveAssetSource).not.toHaveBeenCalled();
   });
 });
 

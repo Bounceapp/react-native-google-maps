@@ -27,6 +27,9 @@ dependencies {
   implementation "com.google.android.gms:play-services-maps:${safeExtGet('googlePlayServicesMapsVersion', '20.1.0')}"
   // The host Activity's lifecycle (findViewTreeLifecycleOwner). React Native apps ship it already.
   implementation "androidx.lifecycle:lifecycle-runtime:2.6.2"
+  // ReactFontManager: iconView text finds the fonts the app loaded, as <Text> does. The app's
+  // React Native Gradle plugin picks the version.
+  implementation "com.facebook.react:react-android"
 
   testImplementation "junit:junit:4.13.2"
 }

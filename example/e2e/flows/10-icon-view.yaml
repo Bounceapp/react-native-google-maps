@@ -1,0 +1,32 @@
+appId: ${APP_ID}
+name: iconView markers show, take taps, and redraw when their tree changes
+---
+- runFlow: ../subflows/open-map.yaml
+- tapOn:
+    id: labels
+# A label with a tinted image and text, and a ring drawn without images; both pop in.
+- extendedWaitUntil:
+    visible: "Label 5 min walk(\\. )?"
+    timeout: 5000
+- assertVisible: "Ring(\\. )?"
+# Hit testing uses the drawn view's size.
+- tapOn: "Ring(\\. )?"
+- extendedWaitUntil:
+    visible:
+      text: ".*event:marker:ring.*"
+    timeout: 5000
+# A new tree on the same marker redraws it in place.
+- tapOn:
+    id: labels
+- extendedWaitUntil:
+    visible: "Label 12 min drive(\\. )?"
+    timeout: 5000
+- assertNotVisible: "Label 5 min walk(\\. )?"
+- assertVisible:
+    text: ".*markers:302.*"
+- tapOn:
+    id: labels
+- extendedWaitUntil:
+    notVisible: "Label 12 min drive(\\. )?"
+    timeout: 5000
+- assertNotVisible: "Ring(\\. )?"

@@ -1,4 +1,6 @@
 import type { CollisionBehavior, PolylineData } from '../types';
+import { isEqual } from './diff';
+import { viewElement } from './webMarkerView';
 import type { WireCircle, WireMarker, WirePolygon } from './wire';
 
 const COLLISION_BEHAVIORS: Record<CollisionBehavior, google.maps.CollisionBehavior> = {
@@ -61,17 +63,25 @@ export class WebMarkerLayer {
     marker.gmpClickable = data.tappable;
     marker.collisionBehavior =
       COLLISION_BEHAVIORS[(data.collisionBehavior as CollisionBehavior | null) ?? 'required'];
+    const hasView = data.iconView.length > 0;
     const iconChanged =
       !previous ||
       previous.icon?.uri !== data.icon?.uri ||
       previous.icon?.width !== data.icon?.width ||
-      previous.icon?.height !== data.icon?.height;
-    if (iconChanged) marker.content = data.icon ? image(data) : null;
+      previous.icon?.height !== data.icon?.height ||
+      !isEqual(previous.iconView, data.iconView);
+    if (iconChanged) {
+      marker.content = hasView ? viewElement(data.iconView) : data.icon ? image(data) : null;
+    }
     if (marker.content instanceof HTMLElement) {
-      // AdvancedMarkerElement anchors content at its bottom centre; shift it to our anchor.
-      const { width, height } = data.icon ?? { width: 0, height: 0 };
-      marker.content.style.transform = `translate(${(0.5 - data.anchorX) * width}px, ${(1 - data.anchorY) * height}px) rotate(${data.rotation}deg)`;
+      // AdvancedMarkerElement anchors content at its bottom centre; shift it to our anchor. A
+      // view's size is only known after layout, so it shifts by percentages of its own size.
+      const transform = hasView
+        ? `translate(${(0.5 - data.anchorX) * 100}%, ${(1 - data.anchorY) * 100}%) rotate(${data.rotation}deg)`
+        : `translate(${(0.5 - data.anchorX) * (data.icon?.width ?? 0)}px, ${(1 - data.anchorY) * (data.icon?.height ?? 0)}px) rotate(${data.rotation}deg)`;
+      marker.content.style.transform = transform;
       marker.content.style.opacity = String(data.opacity);
+      if (!previous && data.appearAnimation === 'pop') pop(marker.content, transform, data);
     }
   }
 
@@ -94,6 +104,27 @@ function image(data: WireMarker): HTMLImageElement {
   img.addEventListener('error', () => (img.style.visibility = 'hidden'));
   return img;
 }
+
+/**
+ * The `pop` appear animation: from 60% size and transparent, centred on the coordinate, to rest.
+ * Translating by the anchor's offset from the centre (percentages of the element's own size)
+ * puts the centre where the anchor sits at rest.
+ */
+function pop(element: HTMLElement, rest: string, data: WireMarker) {
+  if (typeof element.animate !== 'function') return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const from = `${rest} translate(${(data.anchorX - 0.5) * 100}%, ${(data.anchorY - 0.5) * 100}%) scale(${POP_FROM_SCALE})`;
+  element.animate(
+    [
+      { transform: from, opacity: 0 },
+      { transform: rest, opacity: data.opacity },
+    ],
+    { duration: POP_DURATION_MS, easing: 'ease-out' }
+  );
+}
+
+const POP_DURATION_MS = 150;
+const POP_FROM_SCALE = 0.6;
 
 type Shape<Options> = {
   setOptions(options: Options): void;

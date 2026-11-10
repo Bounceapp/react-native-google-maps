@@ -7,6 +7,7 @@ import {
   type GoogleMapRef,
   type MapType,
   type MarkerData,
+  type MarkerViewNode,
   type PolygonData,
   type PolylineData,
 } from '@bounceapp/react-native-google-maps';
@@ -52,6 +53,58 @@ const TAP_PINS: MarkerData[] = [
   },
 ];
 
+// iconViews, north of every store: a distance label that pops in above a point, built like the
+// Bounce delivery map's (room for its shadow around it, and below it for the pin it labels), and
+// a meeting point ring drawn without images.
+const LABEL_TEXT = { walk: '5 min walk', drive: '12 min drive' } as const;
+
+function labelView(text: string): MarkerViewNode {
+  return {
+    type: 'view',
+    style: { paddingTop: 12, paddingHorizontal: 12, paddingBottom: 21 },
+    children: [
+      {
+        type: 'view',
+        style: {
+          flexDirection: 'row',
+          gap: 4,
+          paddingHorizontal: 8,
+          paddingVertical: 4,
+          borderRadius: 999,
+          backgroundColor: '#1e1b4b',
+          shadowColor: '#1e1b4b',
+          shadowOpacity: 0.06,
+          shadowRadius: 8,
+          shadowOffset: { width: 0, height: 8 },
+        },
+        children: [
+          {
+            type: 'image',
+            source: PINS.blue,
+            style: { width: 16, height: 16, tintColor: '#ffffff' },
+          },
+          { type: 'text', text, style: { color: '#ffffff', fontSize: 14, lineHeight: 21 } },
+        ],
+      },
+    ],
+  };
+}
+
+const RING: MarkerViewNode = {
+  type: 'view',
+  style: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 3,
+    borderColor: '#4338ca',
+    backgroundColor: '#4f46e5',
+  },
+  children: [
+    { type: 'view', style: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#ffffff' } },
+  ],
+};
+
 type Props = NativeStackScreenProps<RootStackParamList, 'Map'>;
 
 export function MapScreen({ navigation, route }: Props) {
@@ -69,6 +122,7 @@ export function MapScreen({ navigation, route }: Props) {
   const [animation, setAnimation] = useState('idle');
   // An extra pin created with an icon that never loads, then switched to a loaded one.
   const [latePin, setLatePin] = useState<'loading' | 'loaded' | null>(null);
+  const [label, setLabel] = useState<keyof typeof LABEL_TEXT | null>(null);
 
   // An 8 s zoom-out whose outcome and timing land in the status line (and on the home screen,
   // for a flow that leaves mid-animation). `interrupt` runs 500 ms in: E2E drivers wait for the
@@ -119,8 +173,28 @@ export function MapScreen({ navigation, route }: Props) {
           ]
         : []),
       ...(tapPins ? TAP_PINS : []),
+      ...(label
+        ? [
+            {
+              id: 'label',
+              coordinate: { latitude: 38.768, longitude: -9.17 },
+              iconView: labelView(LABEL_TEXT[label]),
+              appearAnimation: 'pop' as const,
+              tappable: false,
+              accessibilityLabel: `Label ${LABEL_TEXT[label]}`,
+            },
+            {
+              id: 'ring',
+              coordinate: { latitude: 38.768, longitude: -9.15 },
+              iconView: RING,
+              anchor: { x: 0.5, y: 0.5 },
+              appearAnimation: 'pop' as const,
+              accessibilityLabel: 'Ring',
+            },
+          ]
+        : []),
     ],
-    [stores, focusedId, latePin, tapPins]
+    [stores, focusedId, latePin, tapPins, label]
   );
 
   const polylines = useMemo<PolylineData[]>(
@@ -273,6 +347,11 @@ export function MapScreen({ navigation, route }: Props) {
               setLatePin('loading');
               setTimeout(() => setLatePin('loaded'), 1000);
             }}
+          />
+          <Button
+            title="Labels"
+            testID="labels"
+            onPress={() => setLabel((v) => (v === null ? 'walk' : v === 'walk' ? 'drive' : null))}
           />
           <Button
             title="Open focused"

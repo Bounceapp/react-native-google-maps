@@ -238,22 +238,22 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     let marker = GMSMarker(position: CLLocationCoordinate2D(latitude: data.latitude, longitude: data.longitude))
     marker.userData = data.id
     configure(marker, data)
-    if let icon = data.icon {
-      if let image = IconLoader.shared.cached(icon) {
-        marker.icon = image
-        marker.map = mapView
-      } else {
-        // Off the map until its icon is loaded, so the default red pin never flashes.
-        loadIcon(icon, for: marker, id: data.id)
-      }
+    if data.lookKey == nil {
+      show(marker, data)
+    } else if let image = readyLook(data) {
+      marker.icon = image
+      show(marker, data)
     } else {
-      marker.map = mapView
+      // Off the map until its icon is loaded, so the default red pin never flashes.
+      loadLook(data, for: marker)
     }
     return marker
   }
 
   /// Sets only what changed: every GMSMarker setter invalidates, and the title ones touch VoiceOver.
   private func updateMarker(_ marker: GMSMarker, previous: MarkerRecord, next: MarkerRecord) {
+    // A change mid-animation lands on the marker at rest, not on the animation's stand-in view.
+    if marker.iconView != nil { endPop(marker, next) }
     if previous.latitude != next.latitude || previous.longitude != next.longitude {
       marker.position = CLLocationCoordinate2D(latitude: next.latitude, longitude: next.longitude)
     }
@@ -269,20 +269,18 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       marker.title = next.accessibilityLabel
       marker.accessibilityLabel = next.accessibilityLabel
     }
-    guard previous.icon?.key != next.icon?.key else { return }
-    if let icon = next.icon {
-      if let image = IconLoader.shared.cached(icon) {
-        marker.icon = image
-        // It may still be off the map, waiting for an icon that never came: the load sees it's out
-        // of date and leaves the marker alone.
-        marker.map = mapView
-      } else {
-        // Keep showing the previous icon until the new one is ready.
-        loadIcon(icon, for: marker, id: next.id)
-      }
-    } else {
+    guard previous.lookKey != next.lookKey else { return }
+    if next.lookKey == nil {
       marker.icon = nil
-      marker.map = mapView
+      show(marker, next)
+    } else if let image = readyLook(next) {
+      marker.icon = image
+      // It may still be off the map, waiting for an icon that never came: the load sees it's out
+      // of date and leaves the marker alone.
+      show(marker, next)
+    } else {
+      // Keep showing the previous icon until the new one is ready.
+      loadLook(next, for: marker)
     }
   }
 
@@ -304,17 +302,76 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     return scale > 0 ? scale : window?.windowScene?.screen.scale ?? 2
   }
 
-  private func loadIcon(_ icon: IconRecord, for marker: GMSMarker, id: String) {
-    IconLoader.shared.load(icon, displayScale: displayScale) { [weak self, weak marker] image in
+  /// The marker's iconView or icon, if it can be shown at once: cached, or a view whose images are.
+  private func readyLook(_ data: MarkerRecord) -> UIImage? {
+    guard let key = data.lookKey else { return nil }
+    if data.iconView.isEmpty { return data.icon.flatMap(IconLoader.shared.cached) }
+    return IconLoader.shared.readyView(data.iconView, key: key, displayScale: displayScale)
+  }
+
+  private func loadLook(_ data: MarkerRecord, for marker: GMSMarker) {
+    guard let key = data.lookKey else { return }
+    let id = data.id
+    let loaded = { [weak self, weak marker] (image: UIImage?) in
       guard let self, let marker else { return }
-      // The marker may have been removed, or given another icon, while this one loaded.
-      guard markers.handle(id) === marker, markers.data(id)?.icon?.key == icon.key else { return }
-      // An icon that can't be loaded leaves the marker as it was: off the map if it is new (never
-      // the default pin), on its previous icon if it had one.
+      // The marker may have been removed, or given another look, while this one loaded.
+      guard markers.handle(id) === marker, let current = markers.data(id), current.lookKey == key else { return }
+      // A look that can't be loaded leaves the marker as it was: off the map if it is new (never
+      // the default pin), on its previous look if it had one.
       guard let image else { return }
       marker.icon = image
-      marker.map = mapView
+      show(marker, current)
     }
+    if !data.iconView.isEmpty {
+      IconLoader.shared.loadView(data.iconView, key: key, displayScale: displayScale, completion: loaded)
+    } else if let icon = data.icon {
+      IconLoader.shared.load(icon, displayScale: displayScale, completion: loaded)
+    }
+  }
+
+  /// Puts the marker on the map, and plays its appear animation if this is its first time there.
+  private func show(_ marker: GMSMarker, _ data: MarkerRecord) {
+    let appearing = marker.map == nil
+    marker.map = mapView
+    guard appearing, data.appearAnimation == .pop, let image = marker.icon, !UIAccessibility.isReduceMotionEnabled
+    else { return }
+    pop(marker, image: image, data)
+  }
+
+  /// The `pop` appear animation. A classic marker can't scale, so for its 150 ms the marker shows a
+  /// live view instead: the image in a box that holds both its start (60%, centred on the anchor)
+  /// and its rest, redrawn every frame. Then it goes back to the static image.
+  private func pop(_ marker: GMSMarker, image: UIImage, _ data: MarkerRecord) {
+    let size = image.size
+    let box = popContainer(
+      width: size.width, height: size.height, anchorX: data.anchorX, anchorY: data.anchorY, scale: popFromScale)
+    let container = UIView(frame: CGRect(x: 0, y: 0, width: box.frame.width, height: box.frame.height))
+    let imageView = UIImageView(image: image)
+    imageView.frame = CGRect(x: -box.frame.x, y: -box.frame.y, width: size.width, height: size.height)
+    container.addSubview(imageView)
+    // Scaled about its centre, then moved so the centre sits on the anchor.
+    imageView.transform = CGAffineTransform(
+      translationX: (data.anchorX - 0.5) * size.width, y: (data.anchorY - 0.5) * size.height
+    ).scaledBy(x: popFromScale, y: popFromScale)
+    imageView.alpha = 0
+    marker.groundAnchor = CGPoint(x: box.anchorX, y: box.anchorY)
+    marker.iconView = container
+    marker.tracksViewChanges = true
+    UIView.animate(withDuration: popDuration, delay: 0, options: [.curveEaseOut]) {
+      imageView.transform = .identity
+      imageView.alpha = 1
+    } completion: { [weak self, weak marker] _ in
+      guard let self, let marker, marker.iconView === container,
+        let id = marker.userData as? String, let data = markers.data(id)
+      else { return }
+      endPop(marker, data)
+    }
+  }
+
+  private func endPop(_ marker: GMSMarker, _ data: MarkerRecord) {
+    marker.iconView = nil
+    marker.tracksViewChanges = false
+    marker.groundAnchor = CGPoint(x: data.anchorX, y: data.anchorY)
   }
 
   private func createPolyline(_ data: PolylineRecord) -> GMSPolyline {
@@ -328,7 +385,7 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   /// re-tessellate the whole line.
   private func configure(_ polyline: GMSPolyline, _ data: PolylineRecord, previous: PolylineRecord? = nil) {
     if previous?.coordinates != data.coordinates { polyline.path = path(data.coordinates) }
-    if previous?.color != data.color { polyline.strokeColor = color(fromARGB: data.color) }
+    if previous?.color != data.color { polyline.strokeColor = uiColor(fromARGB: data.color) }
     if previous?.width != data.width { polyline.strokeWidth = data.width }
     if previous?.geodesic != data.geodesic { polyline.geodesic = data.geodesic }
     if previous?.zIndex != data.zIndex { polyline.zIndex = Int32(data.zIndex) }
@@ -342,8 +399,8 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   private func configure(_ polygon: GMSPolygon, _ data: PolygonRecord, previous: PolygonRecord? = nil) {
     if previous?.coordinates != data.coordinates { polygon.path = path(data.coordinates) }
     if previous?.holes != data.holes { polygon.holes = data.holes.map(path) }
-    if previous?.fillColor != data.fillColor { polygon.fillColor = color(fromARGB: data.fillColor) }
-    if previous?.strokeColor != data.strokeColor { polygon.strokeColor = color(fromARGB: data.strokeColor) }
+    if previous?.fillColor != data.fillColor { polygon.fillColor = uiColor(fromARGB: data.fillColor) }
+    if previous?.strokeColor != data.strokeColor { polygon.strokeColor = uiColor(fromARGB: data.strokeColor) }
     if previous?.strokeWidth != data.strokeWidth { polygon.strokeWidth = data.strokeWidth }
     if previous?.geodesic != data.geodesic { polygon.geodesic = data.geodesic }
     if previous?.zIndex != data.zIndex { polygon.zIndex = Int32(data.zIndex) }
@@ -354,8 +411,8 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       circle.position = CLLocationCoordinate2D(latitude: data.latitude, longitude: data.longitude)
     }
     if previous?.radius != data.radius { circle.radius = data.radius }
-    if previous?.fillColor != data.fillColor { circle.fillColor = color(fromARGB: data.fillColor) }
-    if previous?.strokeColor != data.strokeColor { circle.strokeColor = color(fromARGB: data.strokeColor) }
+    if previous?.fillColor != data.fillColor { circle.fillColor = uiColor(fromARGB: data.fillColor) }
+    if previous?.strokeColor != data.strokeColor { circle.strokeColor = uiColor(fromARGB: data.strokeColor) }
     if previous?.strokeWidth != data.strokeWidth { circle.strokeWidth = data.strokeWidth }
     if previous?.zIndex != data.zIndex { circle.zIndex = Int32(data.zIndex) }
   }
@@ -377,7 +434,7 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     }
     let camera = mapView.camera
     let metresPerPoint = 156_543.033_92 * cos(camera.target.latitude * .pi / 180) / pow(2, Double(camera.zoom))
-    let solid = GMSStrokeStyle.solidColor(color(fromARGB: data.color))
+    let solid = GMSStrokeStyle.solidColor(uiColor(fromARGB: data.color))
     let clear = GMSStrokeStyle.solidColor(.clear)
     let styles = data.dashPattern.indices.map { $0 % 2 == 0 ? solid : clear }
     let lengths = data.dashPattern.map { NSNumber(value: $0 * metresPerPoint) }
@@ -385,14 +442,6 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     polyline.spans = GMSStyleSpans(path, styles, lengths, data.geodesic ? .geodesic : .rhumb)
   }
 
-  private func color(fromARGB value: Double) -> UIColor {
-    let argb = UInt32(truncatingIfNeeded: Int64(value))
-    return UIColor(
-      red: CGFloat((argb >> 16) & 0xff) / 255,
-      green: CGFloat((argb >> 8) & 0xff) / 255,
-      blue: CGFloat(argb & 0xff) / 255,
-      alpha: CGFloat((argb >> 24) & 0xff) / 255)
-  }
 
   // MARK: - Camera
 
@@ -460,7 +509,9 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       let anchor = mapView.projection.point(for: marker.position)
       // Flat markers turn with the map, so their rotation is from north, not from the screen's up.
       let rotation = marker.rotation - (marker.isFlat ? mapView.camera.bearing : 0)
-      guard markerContains(point, anchorPoint: anchor, size: size, groundAnchor: marker.groundAnchor, rotation: rotation)
+      // The record's anchor: the marker's own is the stand-in view's while it pops in.
+      let groundAnchor = CGPoint(x: data.anchorX, y: data.anchorY)
+      guard markerContains(point, anchorPoint: anchor, size: size, groundAnchor: groundAnchor, rotation: rotation)
       else { return }
       hits.append(marker)
     }
@@ -543,6 +594,10 @@ private let log = Logger(subsystem: "com.usebounce.googlemaps", category: "RNGoo
 
 /// Size of the SDK's default red pin, used for hit testing markers without an icon.
 private let defaultMarkerSize = CGSize(width: 26, height: 40)
+
+/// The `pop` appear animation: from this scale, over this many seconds (MarkerAppearAnimation in types.ts).
+private let popFromScale = 0.6
+private let popDuration = 0.15
 
 /// Remembers where the last touch began without taking part in gesture recognition.
 final class TouchRecorder: UIGestureRecognizer, UIGestureRecognizerDelegate {

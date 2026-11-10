@@ -103,7 +103,7 @@ const CAMERA = { center: { latitude: 38.72, longitude: -9.14 }, zoom: 12 };
 /** Lets pending promises and the fake's idle timers run. */
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 
-async function mount(extra: Partial<GoogleMapProps> = {}) {
+async function mount(extra: Partial<GoogleMapProps> = {}, node: object = {}) {
   const ref = createRef<GoogleMapRef>();
   const onCameraIdle = jest.fn();
   const onMapReady = jest.fn();
@@ -117,7 +117,7 @@ async function mount(extra: Partial<GoogleMapProps> = {}) {
         onCameraIdle={onCameraIdle}
         {...extra}
       />,
-      { createNodeMock: () => ({}) }
+      { createNodeMock: () => node }
     );
   });
   await settle();
@@ -171,6 +171,27 @@ describe('GoogleMap (web)', () => {
     } finally {
       globalThis.requestAnimationFrame = original;
     }
+  });
+
+  it('fits bounds to the size the container has now, not the one it had while hidden', async () => {
+    // RN-web lays a hidden screen out at 0×0 and may report the real size only after the fit.
+    const container = { clientWidth: 0, clientHeight: 0 };
+    const { ref, map } = await mount({}, container);
+    container.clientWidth = 256;
+    container.clientHeight = 256;
+
+    // 90° of longitude is a quarter of the world: 256 px wide at zoom 2.
+    await act(async () =>
+      ref.current!.fitBounds(
+        [
+          { latitude: 0, longitude: -45 },
+          { latitude: 0, longitude: 45 },
+        ],
+        { animated: false }
+      )
+    );
+    await settle();
+    expect(map.getZoom()).toBeCloseTo(2);
   });
 
   it('tells programmatic moves and gestures apart', async () => {

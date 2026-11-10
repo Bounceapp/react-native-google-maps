@@ -237,6 +237,7 @@ those today, react-native-maps is the better choice.
 |---|---|
 | `<MapView provider={PROVIDER_GOOGLE}>` | `<GoogleMap>` (always Google) |
 | `<Marker coordinate image anchor zIndex />` children | `markers={[{ id, coordinate, icon, anchor, zIndex }]}` |
+| `<Marker>` with view children (a label, a badge) | `iconView`: a plain `view` / `text` / `image` tree the library draws natively |
 | `<Polyline strokeColor strokeWidth lineDashPattern />` | `polylines={[{ id, coordinates, color, width, dashPattern }]}` |
 | `<Polygon>`, `<Circle>` children | `polygons`, `circles` props |
 | `initialRegion` (deltas) | `initialCamera` (`center`, `zoom`) |
@@ -266,6 +267,9 @@ those today, react-native-maps is the better choice.
 | Marker `rotation` | ✅ | ✅ | ✅ |
 | Marker `collisionBehavior` | – | – | ✅ (classic native markers always show and never hide map labels) |
 | Marker `flat` | ✅ | ✅ | – |
+| Marker `iconView` | drawn once into a bitmap with a `Canvas` | drawn once into an image with Core Graphics | DOM elements (flexbox) |
+| Marker `iconView` shadow | the iOS shadow props, drawn the same way (not an elevation) | ✅ | `box-shadow` |
+| `appearAnimation: 'pop'` | fades and moves in, no scale (a new bitmap per frame flickers) | grows, fades and moves in through a live `iconView` for 150 ms | grows, fades and moves in (Web Animations API) |
 | Polyline `dashPattern` | ✅ | ✅ (dash lengths are converted to metres at the current zoom and redone when it changes) | first dash/gap pair only |
 | Polygon holes | either winding | either winding | either winding (react-native-google-maps reverses holes that wind like the outline) |
 

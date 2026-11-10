@@ -28,8 +28,17 @@ internal object IconLoader {
   private const val TAG = "RNGoogleMaps"
   private const val TIMEOUT_MS = 15_000
 
-  /** A loaded icon: the descriptor markers share, and its size in pixels, which hit testing needs. */
-  class Icon(val descriptor: BitmapDescriptor, val width: Int, val height: Int, internal val bytes: Int)
+  /**
+   * A loaded icon: the descriptor markers share, its size in pixels, which hit testing needs, and
+   * its bitmap, which iconViews draw their images with.
+   */
+  class Icon(val descriptor: BitmapDescriptor, val bitmap: Bitmap) {
+    val width get() = bitmap.width
+    val height get() = bitmap.height
+    internal val bytes get() = bitmap.allocationByteCount
+
+    constructor(bitmap: Bitmap) : this(BitmapDescriptorFactory.fromBitmap(bitmap), bitmap)
+  }
 
   // Sized in bytes, so a few large icons can't crowd out memory the way 64 of any size could.
   private val cache = object : LruCache<String, Icon>((Runtime.getRuntime().maxMemory() / 16).toInt()) {
@@ -65,6 +74,55 @@ internal object IconLoader {
     return load.await()
   }
 
+  /**
+   * The iconView with this [key] (`MarkerRecord.lookKey`): cached, or drawn now if its images are.
+   * Drawing is cheap; loading images is what has to wait.
+   */
+  @MainThread
+  fun readyView(context: Context, nodes: List<MarkerViewNodeRecord>, key: String, density: Float): Icon? {
+    val cacheKey = iconCacheKey(key, density)
+    cache.get(cacheKey)?.let { return it }
+    val images = HashMap<Int, Bitmap>()
+    nodes.forEachIndexed { i, node ->
+      if (node.type != ViewNodeType.IMAGE) return@forEachIndexed
+      images[i] = node.image?.let { cached(it, density) }?.bitmap ?: return null
+    }
+    return draw(context, nodes, images, density)?.also { cache.put(cacheKey, it) }
+  }
+
+  /** Loads the view's images, then draws it. Null, like an icon, if any image can't be loaded. */
+  @MainThread
+  suspend fun loadView(context: Context, nodes: List<MarkerViewNodeRecord>, key: String, density: Float): Icon? {
+    val cacheKey = iconCacheKey(key, density)
+    cache.get(cacheKey)?.let { return it }
+    val appContext = context.applicationContext
+    val load = inFlight.getOrPut(cacheKey) {
+      scope.async {
+        try {
+          val images = HashMap<Int, Bitmap>()
+          val loads = nodes.indices.filter { nodes[it].type == ViewNodeType.IMAGE }.map { i ->
+            // An image whose source JS couldn't resolve fails the view, as an unresolvable icon would.
+            val icon = nodes[i].image ?: return@async null
+            i to async { load(appContext, icon, density) }
+          }
+          for ((i, deferred) in loads) images[i] = deferred.await()?.bitmap ?: return@async null
+          draw(appContext, nodes, images, density)?.also { cache.put(cacheKey, it) }
+        } finally {
+          inFlight.remove(cacheKey)
+        }
+      }
+    }
+    return load.await()
+  }
+
+  private fun draw(context: Context, nodes: List<MarkerViewNodeRecord>, images: Map<Int, Bitmap>, density: Float): Icon? = try {
+    MarkerViewRenderer.render(context, nodes, images, density)?.let(::Icon)
+  } catch (e: Throwable) {
+    // OutOfMemoryError included, as for icons: one oversized view must not take the app down.
+    Log.w(TAG, "Couldn't draw marker iconView", e)
+    null
+  }
+
   /** Frees cached icons under memory pressure. Markers keep the descriptors they show. */
   @MainThread
   fun trim(level: Int) {
@@ -85,7 +143,7 @@ internal object IconLoader {
     val bitmap = decoded?.let { (raw, size) -> withContext(Dispatchers.Default) { scale(raw, size) } }
     // BitmapDescriptorFactory needs the Maps SDK initialised, which it is: loads only start once a
     // map is ready.
-    bitmap?.let { Icon(BitmapDescriptorFactory.fromBitmap(it), it.width, it.height, it.allocationByteCount) }
+    bitmap?.let(::Icon)
   } catch (e: CancellationException) {
     throw e
   } catch (e: Throwable) {

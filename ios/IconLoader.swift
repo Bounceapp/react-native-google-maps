@@ -38,13 +38,59 @@ final class IconLoader {
         Self.render($0, width: width, height: height, sourceScale: scale, displayScale: displayScale)
       }
       await MainActor.run {
-        if let image {
-          let bytes = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
-          self.cache.setObject(image, forKey: key as NSString, cost: bytes)
-        }
+        if let image { self.store(image, key: key) }
         self.waiting.removeValue(forKey: key)?.forEach { $0(image) }
       }
     }
+  }
+
+  /// The iconView with this `key` (`MarkerRecord.lookKey`): cached, or drawn now if its images
+  /// are. Drawing is cheap; loading images is what has to wait.
+  func readyView(_ nodes: [MarkerViewNodeRecord], key: String, displayScale: CGFloat) -> UIImage? {
+    if let image = cache.object(forKey: key as NSString) { return image }
+    var images: [Int: UIImage] = [:]
+    for (index, node) in nodes.enumerated() where node.type == .image {
+      guard let icon = node.image, let image = cached(icon) else { return nil }
+      images[index] = image
+    }
+    guard let image = MarkerViewRenderer.render(nodes, images: images, displayScale: displayScale) else { return nil }
+    store(image, key: key)
+    return image
+  }
+
+  /// Loads the view's images, then draws it. nil, like an icon, if any image can't be loaded.
+  func loadView(_ nodes: [MarkerViewNodeRecord], key: String, displayScale: CGFloat, completion: @escaping (UIImage?) -> Void) {
+    if let image = cache.object(forKey: key as NSString) { return completion(image) }
+    if waiting[key] != nil { waiting[key]!.append(completion); return }
+    waiting[key] = [completion]
+
+    let finish = { (image: UIImage?) in
+      if let image { self.store(image, key: key) }
+      self.waiting.removeValue(forKey: key)?.forEach { $0(image) }
+    }
+    let imageNodes = nodes.indices.filter { nodes[$0].type == .image }
+    // An image whose source JS couldn't resolve fails the view, as an unresolvable icon would.
+    let icons = imageNodes.compactMap { i in nodes[i].image.map { (i, $0) } }
+    guard icons.count == imageNodes.count else { return finish(nil) }
+
+    var images: [Int: UIImage] = [:]
+    var remaining = icons.count
+    var failed = false
+    let draw = { finish(failed ? nil : MarkerViewRenderer.render(nodes, images: images, displayScale: displayScale)) }
+    guard remaining > 0 else { return draw() }
+    for (index, icon) in icons {
+      load(icon, displayScale: displayScale) { image in
+        if let image { images[index] = image } else { failed = true }
+        remaining -= 1
+        if remaining == 0 { draw() }
+      }
+    }
+  }
+
+  /// Costs are bitmap bytes (see init).
+  private func store(_ image: UIImage, key: String) {
+    let bytes = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+    cache.setObject(image, forKey: key as NSString, cost: bytes)
   }
 
   private nonisolated static func fetch(_ uri: String) async throws -> Data? {

@@ -2,7 +2,14 @@
 // cheapest thing for Expo Modules to convert on both platforms.
 import { processColor, type ImageSourcePropType } from 'react-native';
 
-import type { CircleData, LatLng, MarkerData, PolygonData, PolylineData } from '../types';
+import type {
+  CircleData,
+  LatLng,
+  MarkerData,
+  MarkerViewNode,
+  PolygonData,
+  PolylineData,
+} from '../types';
 import { resolveIcon } from './resolveIcon';
 
 export type WireIcon = {
@@ -12,11 +19,55 @@ export type WireIcon = {
   scale: number;
 };
 
+/**
+ * One node of a marker's `iconView`. The tree goes over as a flat list in pre-order (a node, then
+ * its children's subtrees in order), each node saying how many direct children it has. One record
+ * type serves all three node types; each reads only its own fields.
+ */
+export type WireViewNode = {
+  type: 'view' | 'text' | 'image';
+  childCount: number;
+  /** -1: as large as the content. */
+  width: number;
+  height: number;
+  /** view */
+  flexDirection: 'row' | 'column';
+  gap: number;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  /** ARGB integers, as produced by `processColor`. */
+  backgroundColor: number;
+  borderRadius: number;
+  borderWidth: number;
+  borderColor: number;
+  shadowColor: number;
+  shadowOpacity: number;
+  shadowRadius: number;
+  shadowOffsetX: number;
+  shadowOffsetY: number;
+  /** text */
+  text: string;
+  fontSize: number;
+  fontFamily: string | null;
+  letterSpacing: number;
+  /** -1: the font's own line height. */
+  lineHeight: number;
+  /** Text colour, or an image's tint (0: none). ARGB. */
+  color: number;
+  /** image: null when the source can't be resolved, which native treats as an icon that failed to load. */
+  image: WireIcon | null;
+};
+
 export type WireMarker = {
   id: string;
   latitude: number;
   longitude: number;
   icon: WireIcon | null;
+  /** Empty when the marker has no iconView. */
+  iconView: WireViewNode[];
+  appearAnimation: 'none' | 'pop';
   anchorX: number;
   anchorY: number;
   zIndex: number;
@@ -105,7 +156,10 @@ export function toWireMarker(marker: MarkerData): WireMarker {
     id: marker.id,
     latitude: marker.coordinate.latitude,
     longitude: marker.coordinate.longitude,
-    icon: cachedIcon(marker.icon, marker.iconSize),
+    // The SDKs ignore the icon when there is an iconView, so don't resolve or load it.
+    icon: marker.iconView ? null : cachedIcon(marker.icon, marker.iconSize),
+    iconView: marker.iconView ? toWireViewNodes(marker.iconView) : [],
+    appearAnimation: marker.appearAnimation ?? 'none',
     anchorX: marker.anchor?.x ?? 0.5,
     anchorY: marker.anchor?.y ?? 1,
     zIndex: marker.zIndex ?? 0,
@@ -116,6 +170,96 @@ export function toWireMarker(marker: MarkerData): WireMarker {
     accessibilityLabel: marker.accessibilityLabel ?? null,
     collisionBehavior: marker.collisionBehavior ?? null,
   };
+}
+
+// Converted trees by identity: a consumer that builds its iconView once (or memoises it) pays for
+// the conversion once, however often the marker object around it is rebuilt.
+const viewNodesBySource = new WeakMap<MarkerViewNode, WireViewNode[]>();
+
+export function toWireViewNodes(root: MarkerViewNode): WireViewNode[] {
+  let nodes = viewNodesBySource.get(root);
+  if (!nodes) {
+    nodes = [];
+    appendViewNode(root, nodes);
+    viewNodesBySource.set(root, nodes);
+  }
+  return nodes;
+}
+
+function appendViewNode(node: MarkerViewNode, out: WireViewNode[]) {
+  const wire: WireViewNode = {
+    type: node.type,
+    childCount: 0,
+    width: -1,
+    height: -1,
+    flexDirection: 'column',
+    gap: 0,
+    paddingTop: 0,
+    paddingRight: 0,
+    paddingBottom: 0,
+    paddingLeft: 0,
+    backgroundColor: TRANSPARENT,
+    borderRadius: 0,
+    borderWidth: 0,
+    borderColor: BLACK,
+    shadowColor: BLACK,
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    text: '',
+    fontSize: 14,
+    fontFamily: null,
+    letterSpacing: 0,
+    lineHeight: -1,
+    color: TRANSPARENT,
+    image: null,
+  };
+  out.push(wire);
+
+  switch (node.type) {
+    case 'view': {
+      const s = node.style ?? {};
+      const children = node.children ?? [];
+      wire.childCount = children.length;
+      wire.width = s.width ?? -1;
+      wire.height = s.height ?? -1;
+      wire.flexDirection = s.flexDirection ?? 'column';
+      wire.gap = s.gap ?? 0;
+      wire.paddingTop = s.paddingTop ?? s.paddingVertical ?? s.padding ?? 0;
+      wire.paddingBottom = s.paddingBottom ?? s.paddingVertical ?? s.padding ?? 0;
+      wire.paddingLeft = s.paddingLeft ?? s.paddingHorizontal ?? s.padding ?? 0;
+      wire.paddingRight = s.paddingRight ?? s.paddingHorizontal ?? s.padding ?? 0;
+      wire.backgroundColor = toArgb(s.backgroundColor, TRANSPARENT);
+      wire.borderRadius = s.borderRadius ?? 0;
+      wire.borderWidth = s.borderWidth ?? 0;
+      wire.borderColor = toArgb(s.borderColor, BLACK);
+      wire.shadowColor = toArgb(s.shadowColor, BLACK);
+      wire.shadowOpacity = s.shadowOpacity ?? 0;
+      wire.shadowRadius = s.shadowRadius ?? 0;
+      wire.shadowOffsetX = s.shadowOffset?.width ?? 0;
+      wire.shadowOffsetY = s.shadowOffset?.height ?? 0;
+      for (const child of children) appendViewNode(child, out);
+      break;
+    }
+    case 'text': {
+      const s = node.style ?? {};
+      wire.text = node.text;
+      wire.color = toArgb(s.color, BLACK);
+      wire.fontSize = s.fontSize ?? 14;
+      wire.fontFamily = s.fontFamily ?? null;
+      wire.letterSpacing = s.letterSpacing ?? 0;
+      wire.lineHeight = s.lineHeight ?? -1;
+      break;
+    }
+    case 'image': {
+      wire.width = node.style.width;
+      wire.height = node.style.height;
+      wire.color = toArgb(node.style.tintColor, TRANSPARENT);
+      wire.image = cachedIcon(node.source, { width: node.style.width, height: node.style.height });
+      break;
+    }
+  }
 }
 
 export function toWirePolyline(polyline: PolylineData): WirePolyline {
@@ -171,7 +315,7 @@ function toArgb(color: string | undefined, fallback: number): number {
   // An unknown colour name, or a PlatformColor / DynamicColorIOS, which come back as objects.
   if (__DEV__ && color != null) {
     console.warn(
-      `react-native-google-maps: can't use the colour ${JSON.stringify(color)} for a shape, so it gets the default. Use a CSS colour string.`
+      `react-native-google-maps: can't use the colour ${JSON.stringify(color)} for a shape or marker view, so it gets the default. Use a CSS colour string.`
     );
   }
   return fallback;

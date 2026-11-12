@@ -2,6 +2,14 @@ packages:
   - example
   - bench
 
+# pnpm hoists every package into node_modules/.pnpm/node_modules, and its bin shims (`expo` among
+# them) put that folder on NODE_PATH. Expo's built-in Maps plugin then finds bench's react-native-maps
+# from the example and, with `ios.config.googleMapsApiKey` set, adds its `react-native-google-maps`
+# pod to the example's Podfile, which fails `pod install`. Only bench depends on react-native-maps.
+hoistPattern:
+  - '*'
+  - '!react-native-maps'
+
 allowBuilds:
   '@parcel/watcher': false
   lefthook: false

@@ -99,7 +99,7 @@ export function BenchmarkScreen({ route, navigation }: Props) {
     } else {
       updateCommits.current.push(ms);
     }
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- Runs once per marker set, i.e. per mount and per focus change.
+    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- Runs once per marker set, i.e. per mount and per focus change.
   }, [stores, focus]);
 
   const markReady = () => {

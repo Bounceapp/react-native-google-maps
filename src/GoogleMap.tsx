@@ -147,10 +147,14 @@ export function GoogleMap({
   const syncCircles = () =>
     sync(circleDiffer, latest.current.circles, (n, diff) => n.applyCircles(diff));
 
+  // The differs and `sync` only close over values that live as long as the component (useState
+  // instances, refs), and the items are read through `latest`, so each list is the only dependency.
+  /* oxlint-disable react-hooks-js/exhaustive-deps */
   useLayoutEffect(syncMarkers, [markers]);
   useLayoutEffect(syncPolylines, [polylines]);
   useLayoutEffect(syncPolygons, [polygons]);
   useLayoutEffect(syncCircles, [circles]);
+  /* oxlint-enable react-hooks-js/exhaustive-deps */
 
   const handleMapReady = (e: NativeSyntheticEvent<{ width: number; height: number }>) => {
     // Native is laid out by now; JS's own onLayout event may still be on its way.
@@ -193,6 +197,7 @@ export function GoogleMap({
       getCamera: async () => (await whenReady()).getCamera(),
       getBounds: async () => (await whenReady()).getBounds(),
     }),
+    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- whenReady only closes over `ready` and refs; props come through `latest`.
     []
   );
 

@@ -19,15 +19,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { cache: true }
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with: { distribution: temurin, java-version: 17 }
       # Keeps Gradle's dependencies and build cache between runs (written on main, read on PRs).
-      - uses: gradle/actions/setup-gradle@v4
-      - run: npm ci && npm ci --prefix bench
-      - run: npx expo prebuild --platform android --no-install
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec expo prebuild --platform android --no-install
         working-directory: bench
         env: { CI: 1 }
       # It only has to build: one ABI keeps React Native's C++ to a quarter.
@@ -43,7 +44,7 @@ jobs:
       matrix:
         lib: [react-native-google-maps, rn-maps]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Expo's Swift packages (expo-modules-jsi, its macros plugin) need Swift 6.2, i.e. Xcode 26;
       # the runner's default Xcode is older.
       - name: Use Xcode 26
@@ -51,10 +52,11 @@ jobs:
           XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
-      - run: npm ci && npm ci --prefix bench
-      - run: npx expo prebuild --platform ios
+      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { cache: true }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec expo prebuild --platform ios
         working-directory: bench
         env: { CI: 1, BENCH_IOS_LIB: "${{ matrix.lib }}" }
       - run: >

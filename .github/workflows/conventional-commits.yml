@@ -16,16 +16,17 @@ jobs:
     name: Conventional commits
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
-      - run: npm ci --ignore-scripts
+      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { cache: true }
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter .
       - name: PR title
         env: { TITLE: "${{ github.event.pull_request.title }}" }
-        run: printf '%s\n' "$TITLE" | npx commitlint --verbose
+        run: printf '%s\n' "$TITLE" | pnpm exec commitlint --verbose
       - name: Commits
         run: >
-          npx commitlint --verbose
+          pnpm exec commitlint --verbose
           --from ${{ github.event.pull_request.base.sha }}
           --to ${{ github.event.pull_request.head.sha }}

@@ -109,13 +109,13 @@ idle machine.
 ```sh
 cd bench && CI=1 pnpm exec expo prebuild --platform android
 cd bench/android && ./gradlew :app:assembleRelease && adb -s emulator-5554 install -r app/build/outputs/apk/release/app-release.apk
-ANDROID_SERIAL=emulator-5554 pnpm e2e:bench:android -- --count 300 2000 --rounds 3
+ANDROID_SERIAL=emulator-5554 pnpm e2e:bench:android --count 300 2000 --rounds 3
 
 cd bench && CI=1 BENCH_IOS_LIB=react-native-google-maps pnpm exec expo prebuild --platform ios --clean   # or rn-maps
 cd bench/ios && xcodebuild -workspace RNGoogleMapsBench.xcworkspace -scheme RNGoogleMapsBench -configuration Release \
   -sdk iphonesimulator -destination "platform=iOS Simulator,name=iPhone 17 Pro" -derivedDataPath build
 xcrun simctl install <udid> bench/ios/build/Build/Products/Release-iphonesimulator/RNGoogleMapsBench.app
-pnpm e2e:bench:ios -- --udid <udid> --lib react-native-google-maps --count 300 2000               # or --lib rn-maps
+pnpm e2e:bench:ios --udid <udid> --lib react-native-google-maps --count 300 2000               # or --lib rn-maps
 ```
 
 Gotchas: Gradle's release bundling task doesn't see library sources in `..`, so after changing

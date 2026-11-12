@@ -9,12 +9,12 @@ config.resolver.nodeModulesPaths = [
   path.resolve(__dirname, '../node_modules'),
 ];
 
-// The library's source lives in ../src, outside this app. Files there import react and react-native
-// too, and Metro must give them this app's copies: a second copy of React breaks hooks. pnpm keeps
-// each package once in node_modules/.pnpm, so the two lookups usually end at the same files, but
-// that depends on peer dependency versions lining up. Resolving these packages as if the app's entry
-// file imported them makes it hold regardless.
-const singletons = new Set(['react', 'react-dom', 'react-native', 'react-native-web']);
+// The library's source lives in ../src, outside this app. Files there import expo, react and
+// react-native too, and Metro must give them this app's copies: a second copy of React breaks
+// hooks. pnpm keeps each package once in node_modules/.pnpm, so the two lookups usually end at the
+// same files, but that depends on peer dependency versions lining up. Resolving these packages as
+// if the app's entry file imported them makes it hold regardless.
+const singletons = new Set(['expo', 'react', 'react-dom', 'react-native', 'react-native-web']);
 const appEntry = path.resolve(__dirname, 'index.ts');
 
 // Resolve the library to its TypeScript source so edits show up without a build step.

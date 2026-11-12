@@ -297,7 +297,9 @@ pnpm e2e:bench:ios       # bench app on the simulator, one library per build (re
 ```
 
 The example app in [`example/`](example/) is a store map with 300 markers that runs the same flow
-as the Bounce search map: tap a pin to focus it, tap again to open the store, go back. The
+as the Bounce search map: tap a pin to focus it, tap again to open the store, go back. The library
+has native code, so the example needs a development build (`pnpm example ios` or `pnpm example android`,
+which run `expo run:*`); Expo Go can't run it. The
 [`bench/`](bench/) app is separate and also links react-native-maps for the comparison. After a
 new benchmark run, update the tables in `docs/DESIGN.md` and the numbers in
 `docs/assets/bench-chart.mjs`, then run it to redraw the chart.

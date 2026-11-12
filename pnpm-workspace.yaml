@@ -4,6 +4,7 @@ packages:
 
 allowBuilds:
   '@parcel/watcher': false
+  lefthook: false
   unrs-resolver: false
 
 # Official Expo packages that Expo SDK 58.0.24 depends on, all already in the lockfile. They were

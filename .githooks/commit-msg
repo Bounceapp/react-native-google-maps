@@ -1,4 +1,0 @@
-#!/bin/sh
-# Rejects a commit whose message isn't a conventional commit (see AGENTS.md, "Commits and PRs").
-# Installed by `pnpm install` (the prepare script sets core.hooksPath to .githooks).
-exec pnpm exec commitlint --edit "$1"

@@ -224,7 +224,7 @@ installed side by side.
 Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/):
 `type(scope): summary`. PRs are squash-merged with the title as the commit on `main` and the
 description as its body. The rules live in `commitlint.config.cjs`; the `commit-msg` hook in
-`.githooks/` (switched on by `pnpm install`) checks each commit, and CI's "Conventional commits"
+`lefthook.yml` (switched on by `pnpm install`) checks each commit, and CI's "Conventional commits"
 job checks the PR title and every commit the PR adds.
 
 - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`, `chore`, `revert`.

@@ -1,0 +1,363 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "import",
+    "react",
+    "node"
+  ],
+  "jsPlugins": [
+    {
+      "name": "react-hooks-js",
+      "specifier": "eslint-plugin-react-hooks"
+    },
+    {
+      "name": "react-js",
+      "specifier": "eslint-plugin-react"
+    }
+  ],
+  "categories": {
+    "correctness": "off"
+  },
+  "ignorePatterns": [
+    "build"
+  ],
+  "rules": {
+    "import/namespace": [
+      "error",
+      {
+        "allowComputed": true
+      }
+    ],
+    "import/default": "error",
+    "import/export": "error",
+    "import/no-named-as-default-member": "warn",
+    "import/no-duplicates": "warn",
+    "constructor-super": "warn",
+    "eqeqeq": [
+      "warn",
+      "smart"
+    ],
+    "getter-return": [
+      "warn",
+      {
+        "allowImplicit": false
+      }
+    ],
+    "no-array-constructor": "warn",
+    "no-caller": "warn",
+    "no-case-declarations": "warn",
+    "no-compare-neg-zero": "warn",
+    "no-cond-assign": [
+      "warn",
+      "except-parens"
+    ],
+    "no-const-assign": "error",
+    "no-constant-condition": [
+      "warn",
+      {
+        "checkLoops": false
+      }
+    ],
+    "no-debugger": "warn",
+    "no-delete-var": "error",
+    "no-dupe-keys": "error",
+    "no-duplicate-case": "error",
+    "no-empty-character-class": "warn",
+    "no-empty-pattern": [
+      "warn",
+      {
+        "allowObjectPatternsAsParameters": false
+      }
+    ],
+    "no-eval": [
+      "warn",
+      {
+        "allowIndirect": false
+      }
+    ],
+    "no-ex-assign": "warn",
+    "no-extend-native": [
+      "warn",
+      {
+        "exceptions": []
+      }
+    ],
+    "no-extra-bind": "warn",
+    "no-extra-boolean-cast": [
+      "warn",
+      {}
+    ],
+    "no-fallthrough": [
+      "warn",
+      {
+        "allowEmptyCase": false,
+        "reportUnusedFallthroughComment": false
+      }
+    ],
+    "no-func-assign": "error",
+    "no-global-assign": [
+      "warn",
+      {
+        "exceptions": []
+      }
+    ],
+    "no-implied-eval": "warn",
+    "no-inner-declarations": [
+      "warn",
+      "functions",
+      {
+        "blockScopedFunctions": "allow"
+      }
+    ],
+    "no-invalid-regexp": [
+      "error",
+      {}
+    ],
+    "no-irregular-whitespace": [
+      "warn",
+      {
+        "skipComments": false,
+        "skipJSXText": false,
+        "skipRegExps": false,
+        "skipStrings": true,
+        "skipTemplates": false
+      }
+    ],
+    "no-iterator": "warn",
+    "no-label-var": "warn",
+    "no-labels": [
+      "warn",
+      {
+        "allowLoop": true,
+        "allowSwitch": true
+      }
+    ],
+    "no-lone-blocks": "warn",
+    "no-multi-assign": [
+      "warn",
+      {
+        "ignoreNonDeclaration": false
+      }
+    ],
+    "no-new": "warn",
+    "no-new-func": "warn",
+    "no-object-constructor": "warn",
+    "no-new-native-nonconstructor": "error",
+    "no-obj-calls": "warn",
+    "no-proto": "warn",
+    "no-return-assign": [
+      "warn",
+      "except-parens"
+    ],
+    "no-script-url": "warn",
+    "no-self-assign": [
+      "warn",
+      {
+        "props": true
+      }
+    ],
+    "no-self-compare": "warn",
+    "no-sequences": [
+      "warn",
+      {
+        "allowInParentheses": true
+      }
+    ],
+    "no-shadow-restricted-names": [
+      "warn",
+      {
+        "reportGlobalThis": false
+      }
+    ],
+    "no-sparse-arrays": "warn",
+    "no-this-before-super": "warn",
+    "no-throw-literal": "warn",
+    "no-unneeded-ternary": [
+      "warn",
+      {
+        "defaultAssignment": true
+      }
+    ],
+    "no-unreachable": "warn",
+    "no-unsafe-negation": [
+      "warn",
+      {
+        "enforceForOrderingRelations": false
+      }
+    ],
+    "no-unused-labels": "warn",
+    "no-useless-computed-key": [
+      "warn",
+      {
+        "enforceForClassMembers": true
+      }
+    ],
+    "no-useless-concat": "warn",
+    "no-useless-escape": [
+      "warn",
+      {
+        "allowRegexCharacters": []
+      }
+    ],
+    "no-useless-rename": [
+      "warn",
+      {
+        "ignoreDestructuring": false,
+        "ignoreImport": false,
+        "ignoreExport": false
+      }
+    ],
+    "no-useless-return": "warn",
+    "no-var": "warn",
+    "no-void": [
+      "warn",
+      {
+        "allowAsStatement": false
+      }
+    ],
+    "no-with": "warn",
+    "object-shorthand": "warn",
+    "prefer-const": [
+      "warn",
+      {
+        "destructuring": "all",
+        "ignoreReadBeforeAssign": true
+      }
+    ],
+    "prefer-promise-reject-errors": [
+      "warn",
+      {
+        "allowEmptyReject": false
+      }
+    ],
+    "prefer-rest-params": "warn",
+    "prefer-spread": "warn",
+    "radix": [
+      "warn",
+      "always"
+    ],
+    "unicode-bom": [
+      "warn",
+      "never"
+    ],
+    "use-isnan": [
+      "error",
+      {
+        "enforceForIndexOf": false,
+        "enforceForSwitchCase": true
+      }
+    ],
+    "valid-typeof": [
+      "error",
+      {
+        "requireStringLiterals": false
+      }
+    ],
+    "yoda": [
+      "warn",
+      "never",
+      {
+        "exceptRange": true,
+        "onlyEquality": false
+      }
+    ],
+    "import/first": "warn",
+    "node/handle-callback-err": [
+      "warn",
+      "^(e|err|error|.+Error)$"
+    ],
+    "node/no-new-require": "warn",
+    "typescript/array-type": [
+      "warn",
+      {
+        "default": "array"
+      }
+    ],
+    "typescript/no-empty-object-type": [
+      "warn",
+      {
+        "allowInterfaces": "with-single-extends"
+      }
+    ],
+    "typescript/no-wrapper-object-types": "warn",
+    "typescript/consistent-type-assertions": [
+      "warn",
+      {
+        "assertionStyle": "as",
+        "objectLiteralTypeAssertions": "allow"
+      }
+    ],
+    "typescript/no-extra-non-null-assertion": "warn",
+    "typescript/no-dupe-class-members": "warn",
+    "typescript/no-redeclare": "warn",
+    "typescript/no-unused-expressions": [
+      "warn",
+      {
+        "allowShortCircuit": true,
+        "allowTaggedTemplates": false,
+        "allowTernary": false,
+        "enforceForJSX": true
+      }
+    ],
+    "typescript/no-unused-vars": [
+      "warn",
+      {
+        "vars": "all",
+        "args": "none",
+        "ignoreRestSiblings": true,
+        "caughtErrors": "all"
+      }
+    ],
+    "typescript/no-useless-constructor": "warn",
+    "react/jsx-boolean-value": [
+      "warn",
+      "never"
+    ],
+    "react/jsx-curly-brace-presence": [
+      "warn",
+      "never"
+    ],
+    "react/jsx-fragments": [
+      "warn",
+      "syntax"
+    ],
+    "react-js/jsx-no-bind": [
+      "warn",
+      {
+        "allowArrowFunctions": true,
+        "allowFunctions": true,
+        "allowBind": false,
+        "ignoreRefs": false,
+        "ignoreDOMComponents": false
+      }
+    ],
+    "react/jsx-no-duplicate-props": "error",
+    "react/jsx-no-undef": "error",
+    "react-js/no-access-state-in-setstate": "warn",
+    "react/no-did-mount-set-state": "warn",
+    "react/no-did-update-set-state": "warn",
+    "react/no-direct-mutation-state": "warn",
+    "react/no-redundant-should-component-update": "warn",
+    "react/no-this-in-sfc": "warn",
+    "react/no-unknown-property": "warn",
+    "react/no-will-update-set-state": "warn",
+    "react/require-render-return": "warn",
+    "react/self-closing-comp": "warn",
+    "react-hooks-js/rules-of-hooks": "error",
+    "react-hooks-js/static-components": "error",
+    "react-hooks-js/use-memo": "error",
+    "react-hooks-js/preserve-manual-memoization": "error",
+    "react-hooks-js/incompatible-library": "warn",
+    "react-hooks-js/immutability": "error",
+    "react-hooks-js/globals": "error",
+    "react-hooks-js/refs": "error",
+    "react-hooks-js/set-state-in-effect": "error",
+    "react-hooks-js/error-boundaries": "error",
+    "react-hooks-js/purity": "error",
+    "react-hooks-js/set-state-in-render": "error",
+    "react-hooks-js/unsupported-syntax": "warn",
+    "react-hooks-js/config": "error",
+    "react-hooks-js/gating": "error"
+  }
+}

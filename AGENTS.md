@@ -70,6 +70,7 @@ allowlisted in `pnpm-workspace.yaml` (`allowBuilds`).
 
 ```sh
 pnpm typecheck && pnpm lint && pnpm test   # always run before finishing
+pnpm lint:fix                               # oxlint --fix + oxfmt on src/
 pnpm test:ios                               # SwiftPM, runs on the Mac, no simulator
 pnpm test:android                           # needs example/android (prebuild first)
 ```
@@ -202,7 +203,8 @@ installed side by side.
   wait 400 ms between taps on the same marker.
 - **Android records need `@OptimizedRecord`**, otherwise Expo converts them by reflection (slow,
   and it logs "Introspectable data is missing").
-- **The React hooks lint forbids reading or writing refs during render.** Use `useState(() => …)`
+- **The React hooks lint forbids reading or writing refs during render** (the React Compiler rules of
+  `eslint-plugin-react-hooks`, loaded as an oxlint JS plugin in `.oxlintrc.json`). Use `useState(() => …)`
   for instances and update "latest props" refs in a `useLayoutEffect`.
 - **`@testing-library/react-native` 14 has async `render`/`rerender`.** Await them, and wrap
   native event calls in `await act(async () => …)`.

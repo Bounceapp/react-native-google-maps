@@ -106,7 +106,7 @@ jobs:
 
   ios-e2e:
     name: iOS E2E (Maestro)
-    runs-on: macos-15
+    runs-on: macos-26
     needs: changes
     if: needs.changes.outputs.code == 'true' && vars.HAS_MAPS_KEYS == 'true'
     timeout-minutes: 60
@@ -114,8 +114,9 @@ jobs:
       GOOGLE_MAPS_IOS_API_KEY: ${{ secrets.GOOGLE_MAPS_IOS_API_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Expo's Swift packages (expo-modules-jsi, its macros plugin) need Swift 6.2, i.e. Xcode 26;
-      # the runner's default Xcode is older.
+      # Expo's Swift packages (expo-modules-jsi, its macros plugin) need Swift 6.2, i.e. Xcode 26, and
+      # expo-modules-jsi 58.0.23 doesn't compile with Xcode 26.3 ("sending 'slot' risks causing data
+      # races"), the newest on macos-15. macos-26 has 26.4 and later; this picks the newest 26.x.
       - name: Use Xcode 26
         run: |
           XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)

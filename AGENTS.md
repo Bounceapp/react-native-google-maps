@@ -52,6 +52,10 @@ bench/                  separate Expo app for measurements; links react-native-m
   src/BenchmarkScreen.tsx   N markers through each library, reports commit/ready/frame numbers
   e2e/run-android.py    drives it with uiautomator, reads dumpsys (frame times, memory)
   e2e/run-ios.py        drives it with the Maestro flows next to it; the app POSTs its numbers
+build/                  `pnpm build` output (gitignored, published): never edit it
+mise.toml, pnpm-workspace.yaml, lefthook.yml    toolchain, workspace and git hooks
+.oxlintrc.json, .oxfmtrc.json                   oxlint and oxfmt, both run on src/ only
+jest.config.ts, commitlint.config.ts, tsconfig.config.json   config files in TypeScript (see Commands)
 ```
 
 **Keeping the wire format in sync:** a field added to a marker or shape must be added in
@@ -65,23 +69,39 @@ with no sensible default (ids, positions) are `@Required` / `.required` on both 
 
 Node comes from `mise.toml` (`mise install`) and packages from pnpm, pinned in `packageManager`
 (`corepack enable` once). The root, `example/` and `bench/` are one pnpm workspace with one
-`pnpm-lock.yaml`; `pnpm install` at the root installs all three. Dependency build scripts are
-allowlisted in `pnpm-workspace.yaml` (`allowBuilds`).
+`pnpm-lock.yaml`; `pnpm install` at the root installs all three (and switches on the git hooks).
+Dependency build scripts are allowlisted in `pnpm-workspace.yaml` (`allowBuilds`), and a package
+published less than 24 h ago is refused (`minimumReleaseAge`); never turn that check off. Use
+pnpm only, and write `pnpm <script> <args>`, not `pnpm <script> -- <args>` (pnpm passes the `--`
+on). The commands below assume `mise activate` in your shell; in a shell without it (an agent's,
+usually) put `mise exec --` in front of each.
 
 ```sh
 pnpm typecheck && pnpm lint && pnpm test   # always run before finishing
 pnpm lint:fix                               # oxlint --fix + oxfmt on src/
+pnpm test src/__tests__/diff.test.ts        # one file; `pnpm test --selectProjects web` for one platform project
+pnpm build                                  # tsc into build/
 pnpm test:ios                               # SwiftPM, runs on the Mac, no simulator
 pnpm test:android                           # needs example/android (prebuild first)
 ```
 
-Native example builds (run from `example/`):
+`pnpm typecheck` checks `src/` and, with `tsconfig.config.json`, the config files in the repo root.
+Lint is oxlint (`.oxlintrc.json`, with `eslint-plugin-react` and `eslint-plugin-react-hooks` loaded
+as JS plugins) plus oxfmt (`.oxfmtrc.json`); both cover `src/` only, so Markdown, Kotlin and Swift are
+formatted by hand. `lefthook.yml` runs oxlint and oxfmt on the staged `src/` files at commit and
+commitlint on the message. The config files are TypeScript (`jest.config.ts`, `commitlint.config.ts`,
+`example/metro.config.ts`, `bench/metro.config.ts`; Node runs them by type stripping); the
+`babel.config.js` files stay JavaScript because babel-jest and Metro read them.
+
+The example app's scripts run from the root as `pnpm example web|ios|android|start` (`expo start --web`,
+`expo run:ios|android`, `expo start`); `web` needs the web keys from `example/.env`. Native example
+builds by hand (run from `example/`):
 
 ```sh
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ANDROID_HOME=~/Library/Android/sdk
 CI=1 pnpm exec expo prebuild --platform android|ios        # writes keys from .env into native config
-cd android && ./gradlew :app:assembleDebug -PreactNativeDevServerPort=8082
-cd ios && xcodebuild -workspace RNGoogleMapsExample.xcworkspace -scheme RNGoogleMapsExample \
+cd android && mise exec -- ./gradlew --no-daemon :app:assembleDebug -PreactNativeDevServerPort=8082
+cd ios && mise exec -- xcodebuild -workspace RNGoogleMapsExample.xcworkspace -scheme RNGoogleMapsExample \
   -sdk iphonesimulator -destination "platform=iOS Simulator,name=iPhone 17 Pro" -derivedDataPath build
 pnpm exec expo start --port 8082                            # Metro (not in CI mode, which doesn't watch files)
 ```
@@ -109,23 +129,28 @@ idle machine.
 
 ```sh
 cd bench && CI=1 pnpm exec expo prebuild --platform android
-cd bench/android && ./gradlew :app:assembleRelease && adb -s emulator-5554 install -r app/build/outputs/apk/release/app-release.apk
+cd bench/android && mise exec -- ./gradlew --no-daemon :app:assembleRelease && adb -s emulator-5554 install -r app/build/outputs/apk/release/app-release.apk
 ANDROID_SERIAL=emulator-5554 pnpm e2e:bench:android --count 300 2000 --rounds 3
 
 cd bench && CI=1 BENCH_IOS_LIB=react-native-google-maps pnpm exec expo prebuild --platform ios --clean   # or rn-maps
-cd bench/ios && xcodebuild -workspace RNGoogleMapsBench.xcworkspace -scheme RNGoogleMapsBench -configuration Release \
+cd bench/ios && mise exec -- xcodebuild -workspace RNGoogleMapsBench.xcworkspace -scheme RNGoogleMapsBench -configuration Release \
   -sdk iphonesimulator -destination "platform=iOS Simulator,name=iPhone 17 Pro" -derivedDataPath build
 xcrun simctl install <udid> bench/ios/build/Build/Products/Release-iphonesimulator/RNGoogleMapsBench.app
 pnpm e2e:bench:ios --udid <udid> --lib react-native-google-maps --count 300 2000               # or --lib rn-maps
 ```
 
 Gotchas: Gradle's release bundling task doesn't see library sources in `..`, so after changing
-`src/` run `./gradlew :app:createBundleReleaseJsAndAssets --rerun :app:assembleRelease`. Both
+`src/` run `mise exec -- ./gradlew --no-daemon :app:createBundleReleaseJsAndAssets --rerun :app:assembleRelease`. Both
 iOS flavours share `bench/ios/`, so prebuild `--clean` when switching, and the two apps can be
 installed side by side.
 
 ## Environment gotchas (learned the hard way)
 
+- **Native builds call `node`** (Gradle's `settings.gradle`, the Xcode build phases). Where Node
+  comes only from mise, they fail unless run as `mise exec -- ./gradlew …` (or `xcodebuild`), and a
+  Gradle daemon started earlier keeps its old PATH: use `--no-daemon` or `./gradlew --stop`. The
+  same goes for `pod` if it isn't on PATH (`expo prebuild --platform ios` fails at its CocoaPods
+  step).
 - **Port 8081 is often taken** by the Bounce customer app's Metro. Run the example on **8082**.
   Android: build with `-PreactNativeDevServerPort=8082` (the `RCT_METRO_PORT` env var does
   nothing) and `adb reverse tcp:8082 tcp:8082`. iOS simulator:
@@ -242,8 +267,10 @@ job checks the PR title and every commit the PR adds.
 
 ## Before you finish
 
-- Typecheck, lint and JS tests pass. Kotlin and Swift tests pass if you touched native code.
+- `pnpm typecheck && pnpm lint && pnpm test` pass (lint includes the oxfmt format check). Kotlin and
+  Swift tests pass if you touched native code.
 - Run the E2E suites for the platforms you touched, and say which ones you couldn't run.
 - Update the docs comments in `src/types.ts`, the README's platform table and `docs/DESIGN.md`
   if behaviour or design changed.
-- Don't commit or push unless asked.
+- Don't commit or push unless asked. When you do commit, let the lefthook hooks run (never
+  `--no-verify`); in a shell without mise on PATH use `mise exec -- git commit …`.

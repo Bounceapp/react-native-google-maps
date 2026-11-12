@@ -279,13 +279,14 @@ Polylines, polygons and circles are not tappable on any platform: a tap on one i
 ## Development
 
 Node is pinned in `mise.toml` (`mise install`) and pnpm in `package.json` (`corepack enable`). One
-`pnpm install` at the root sets up the library, `example/` and `bench/`.
+`pnpm install` at the root sets up the library, `example/` and `bench/` (one workspace, one
+`pnpm-lock.yaml`) and switches on the git hooks.
 
 ```sh
 pnpm install
 cp example/.env.example example/.env   # fill in dev keys; never put keys in .env.example
 
-pnpm typecheck && pnpm lint && pnpm test   # JS
+pnpm typecheck && pnpm lint && pnpm test   # JS (lint is oxlint plus the oxfmt format check; pnpm lint:fix fixes)
 pnpm test:ios                               # Swift (SwiftPM, no simulator)
 pnpm test:android                           # Kotlin (needs example/android, see AGENTS.md)
 
@@ -297,16 +298,20 @@ pnpm e2e:bench:ios       # bench app on the simulator, one library per build (re
 ```
 
 The example app in [`example/`](example/) is a store map with 300 markers that runs the same flow
-as the Bounce search map: tap a pin to focus it, tap again to open the store, go back. The library
-has native code, so the example needs a development build (`pnpm example ios` or `pnpm example android`,
-which run `expo run:*`); Expo Go can't run it. The
-[`bench/`](bench/) app is separate and also links react-native-maps for the comparison. After a
+as the Bounce search map: tap a pin to focus it, tap again to open the store, go back. Run it with
+`pnpm example web` (the web build) or `pnpm example ios` / `pnpm example android` (`expo run:*`);
+`pnpm example start` starts Metro for an installed build. The library has native code, so iOS and
+Android need a development build, and Expo Go can't run it.
+
+The [`bench/`](bench/) app is separate and also links react-native-maps for the comparison. After a
 new benchmark run, update the tables in `docs/DESIGN.md` and the numbers in
 `docs/assets/bench-chart.mjs`, then run it to redraw the chart.
 
 CI ([`ci.yml`](.github/workflows/ci.yml)) runs the unit tests on every push and, when the
 repository has the Maps key secrets, the web, iOS and Android E2E suites and the memory test.
 [`bench.yml`](.github/workflows/bench.yml) builds the bench app on every platform and flavour.
+Commits and PR titles follow Conventional Commits; the lefthook `commit-msg` hook (commitlint) and
+CI check them, and a pre-commit hook runs oxlint and oxfmt on the staged `src/` files.
 
 Working on this with an AI agent? Start with [AGENTS.md](AGENTS.md).
 

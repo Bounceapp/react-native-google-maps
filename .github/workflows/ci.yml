@@ -208,12 +208,18 @@ jobs:
           # covers half the map and the flows' markers end up underneath it.
           profile: pixel_7
           # The google_apis image's setup app often hangs on a CI first boot, and its "isn't
-          # responding" dialog then covers the app under test, so hide such dialogs. (A run that also
-          # disabled the setup app showed a map without tiles.) The logcat is kept for failures.
+          # responding" dialog then covers the app under test, so hide such dialogs, and close one
+          # that is already up: the setting only stops new ones. (A run that also disabled the setup
+          # app showed a map without tiles.)
+          # A Maestro tap is touch down, 100 ms, touch up. When the emulator stalls in between, the
+          # touch is held past Android's 400 ms long-press timeout and the map reports no press at
+          # all, so the timeout is raised. The logcat is kept for failures.
           script: |
             adb shell settings put global hide_error_dialogs 1
+            adb shell settings put secure long_press_timeout 1500
             adb logcat -c && (adb logcat -v time > logcat.txt &)
             adb install app-release.apk
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
             cd example/e2e && maestro test -e APP_ID=com.usebounce.googlemaps.example flows/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -244,12 +250,18 @@ jobs:
           # covers half the map and the flows' markers end up underneath it.
           profile: pixel_7
           # The google_apis image's setup app often hangs on a CI first boot, and its "isn't
-          # responding" dialog then covers the app under test, so hide such dialogs. (A run that also
-          # disabled the setup app showed a map without tiles.) The logcat is kept for failures.
+          # responding" dialog then covers the app under test, so hide such dialogs, and close one
+          # that is already up: the setting only stops new ones. (A run that also disabled the setup
+          # app showed a map without tiles.)
+          # A Maestro tap is touch down, 100 ms, touch up. When the emulator stalls in between, the
+          # touch is held past Android's 400 ms long-press timeout and the map reports no press at
+          # all, so the timeout is raised. The logcat is kept for failures.
           script: |
             adb shell settings put global hide_error_dialogs 1
+            adb shell settings put secure long_press_timeout 1500
             adb logcat -c && (adb logcat -v time > logcat.txt &)
             adb install app-release.apk
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
             ADB=adb example/e2e/memory/measure-android.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

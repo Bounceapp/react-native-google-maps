@@ -161,6 +161,8 @@ What the numbers say, and what they don't:
 Full tables (ready time, mount cost, 300-marker iOS rows), method and caveats are in
 [docs/DESIGN.md](docs/DESIGN.md#benchmark). To reproduce, see [AGENTS.md](AGENTS.md#commands);
 `pnpm e2e:bench:android` and `pnpm e2e:bench:ios` drive the runs and print the tables.
+The scripts currently reject the library name the app uses for react-native-google-maps; see the
+bench note in AGENTS.md.
 
 ## How it stays fast
 

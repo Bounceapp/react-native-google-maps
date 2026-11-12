@@ -139,6 +139,14 @@ xcrun simctl install <udid> bench/ios/build/Build/Products/Release-iphonesimulat
 pnpm e2e:bench:ios --udid <udid> --lib react-native-google-maps --count 300 2000               # or --lib rn-maps
 ```
 
+Known bug: the bench scripts name the library `@bounceapp/react-native-google-maps` (`run-ios.py`'s
+`--lib` choices and default, `run-android.py`'s `LIBS`), but the app's buttons and the Maestro flows use
+`bench-react-native-google-maps-<count>`. So `--lib react-native-google-maps` is rejected ("invalid
+choice"), the iOS default (`--lib` omitted) and Android's default `--libs` look for a button that
+doesn't exist, and only the react-native-maps runs work today (`--lib rn-maps`; Android
+`--libs rn-maps-image rn-maps-view`). The commands above show the value the app uses. It needs a
+follow-up fix in both scripts.
+
 Gotchas: Gradle's release bundling task doesn't see library sources in `..`, so after changing
 `src/` run `mise exec -- ./gradlew --no-daemon :app:createBundleReleaseJsAndAssets --rerun :app:assembleRelease`. Both
 iOS flavours share `bench/ios/`, so prebuild `--clean` when switching, and the two apps can be

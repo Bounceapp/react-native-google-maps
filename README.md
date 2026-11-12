@@ -280,9 +280,9 @@ Polylines, polygons and circles are not tappable on any platform: a tap on one i
 
 ## Development
 
-Node is pinned in `mise.toml` (`mise install`) and pnpm in `package.json` (`corepack enable`). One
-`pnpm install` at the root sets up the library, `example/` and `bench/` (one workspace, one
-`pnpm-lock.yaml`) and switches on the git hooks.
+Node is pinned in `.tool-versions` (`mise install`) and pnpm in `package.json` (`corepack
+enable`). One `pnpm install` at the root sets up the library, `example/` and `bench/` (one
+workspace, one `pnpm-lock.yaml`) and switches on the git hooks.
 
 ```sh
 pnpm install

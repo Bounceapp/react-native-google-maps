@@ -53,7 +53,7 @@ bench/                  separate Expo app for measurements; links react-native-m
   e2e/run-android.py    drives it with uiautomator, reads dumpsys (frame times, memory)
   e2e/run-ios.py        drives it with the Maestro flows next to it; the app POSTs its numbers
 build/                  `pnpm build` output (gitignored, published): never edit it
-mise.toml, pnpm-workspace.yaml, lefthook.yml    toolchain, workspace and git hooks
+.tool-versions, pnpm-workspace.yaml, lefthook.yml  toolchain, workspace and git hooks
 .oxlintrc.json, .oxfmtrc.json                   oxlint and oxfmt, both run on src/ only
 jest.config.ts, commitlint.config.ts, tsconfig.config.json   config files in TypeScript (see Commands)
 ```
@@ -67,7 +67,7 @@ with no sensible default (ids, positions) are `@Required` / `.required` on both 
 
 ## Commands
 
-Node comes from `mise.toml` (`mise install`) and packages from pnpm, pinned in `packageManager`
+Node comes from `.tool-versions` (`mise install`) and packages from pnpm, pinned in `packageManager`
 (`corepack enable` once). The root, `example/` and `bench/` are one pnpm workspace with one
 `pnpm-lock.yaml`; `pnpm install` at the root installs all three (and switches on the git hooks).
 Dependency build scripts are allowlisted in `pnpm-workspace.yaml` (`allowBuilds`), and a package

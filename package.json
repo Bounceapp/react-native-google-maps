@@ -13,7 +13,7 @@
     "prepare": "lefthook install --reset-hooks-path 2>/dev/null || true; node internal/module_scripts/prepare.js",
     "open:ios": "node internal/module_scripts/open-ios.js",
     "open:android": "node internal/module_scripts/open-android.js",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.config.json",
     "test:android": "cd example/android && ./gradlew :bounceapp-react-native-google-maps:testDebugUnitTest",
     "test:ios": "cd ios && swift test",
     "e2e:web": "cd example && pnpm exec playwright test",
@@ -42,12 +42,14 @@
   },
   "devDependencies": {
     "@babel/core": "^7.26.0",
-    "@commitlint/cli": "21.2.3",
-    "@commitlint/config-conventional": "21.2.3",
+    "@commitlint/cli": "21.2.4",
+    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/types": "21.2.3",
     "@react-native/jest-preset": "0.88.1",
     "@testing-library/react-native": "^14.1.0",
     "@types/google.maps": "^3.66.10",
     "@types/jest": "^30.0.0",
+    "@types/node": "24.19.2",
     "@types/react": "~19.3.0",
     "babel-preset-expo": "~58.0.25",
     "eslint-plugin-react": "7.37.5",
@@ -65,30 +67,6 @@
     "react-native-web": "^0.21.4",
     "react-test-renderer": "19.3.0",
     "typescript": "~6.0.3"
-  },
-  "jest": {
-    "projects": [
-      {
-        "displayName": "native",
-        "preset": "jest-expo/ios",
-        "roots": [
-          "<rootDir>/src"
-        ],
-        "testPathIgnorePatterns": [
-          "\\.web\\.test\\.tsx?$"
-        ]
-      },
-      {
-        "displayName": "web",
-        "preset": "jest-expo/web",
-        "roots": [
-          "<rootDir>/src"
-        ],
-        "testMatch": [
-          "**/*.web.test.ts?(x)"
-        ]
-      }
-    ]
   },
   "peerDependencies": {
     "expo": "*",

@@ -1,7 +1,7 @@
 name: Conventional commits
 
 # The PR title (it becomes the commit on main: PRs are squash-merged) and every commit the PR adds
-# must be conventional commits. The rules are in commitlint.config.cjs; see AGENTS.md, "Commits
+# must be conventional commits. The rules are in commitlint.config.ts; see AGENTS.md, "Commits
 # and PRs".
 
 on:

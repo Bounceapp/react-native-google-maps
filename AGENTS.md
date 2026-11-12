@@ -85,7 +85,9 @@ pnpm test:ios                               # SwiftPM, runs on the Mac, no simul
 pnpm test:android                           # needs example/android (prebuild first)
 ```
 
-`pnpm typecheck` checks `src/` and, with `tsconfig.config.json`, the config files in the repo root.
+`pnpm typecheck` checks `src/` and, with `tsconfig.config.json`, the config files in the repo root;
+`example/` and `bench/` have their own `pnpm typecheck` (CI runs all three), which also covers their
+`metro.config.ts` and, in the example, the Playwright specs.
 Lint is oxlint (`.oxlintrc.json`, with `eslint-plugin-react` and `eslint-plugin-react-hooks` loaded
 as JS plugins) plus oxfmt (`.oxfmtrc.json`); both cover `src/` only, so Markdown, Kotlin and Swift are
 formatted by hand. `lefthook.yml` runs oxlint and oxfmt on the staged `src/` files at commit and

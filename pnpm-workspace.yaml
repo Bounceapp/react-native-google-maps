@@ -1,0 +1,7 @@
+packages:
+  - example
+  - bench
+
+allowBuilds:
+  '@parcel/watcher': false
+  unrs-resolver: false

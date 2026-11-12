@@ -160,7 +160,7 @@ What the numbers say, and what they don't:
 
 Full tables (ready time, mount cost, 300-marker iOS rows), method and caveats are in
 [docs/DESIGN.md](docs/DESIGN.md#benchmark). To reproduce, see [AGENTS.md](AGENTS.md#commands);
-`npm run e2e:bench:android` and `npm run e2e:bench:ios` drive the runs and print the tables.
+`pnpm e2e:bench:android` and `pnpm e2e:bench:ios` drive the runs and print the tables.
 
 ## How it stays fast
 
@@ -278,19 +278,22 @@ Polylines, polygons and circles are not tappable on any platform: a tap on one i
 
 ## Development
 
+Node is pinned in `mise.toml` (`mise install`) and pnpm in `package.json` (`corepack enable`). One
+`pnpm install` at the root sets up the library, `example/` and `bench/`.
+
 ```sh
-npm install && npm install --prefix example
+pnpm install
 cp example/.env.example example/.env   # fill in dev keys; never put keys in .env.example
 
-npm run typecheck && npm run lint && npm test   # JS
-npm run test:ios                                # Swift (SwiftPM, no simulator)
-npm run test:android                            # Kotlin (needs example/android, see AGENTS.md)
+pnpm typecheck && pnpm lint && pnpm test   # JS
+pnpm test:ios                               # Swift (SwiftPM, no simulator)
+pnpm test:android                           # Kotlin (needs example/android, see AGENTS.md)
 
-npm run e2e:web             # Playwright
-npm run e2e:native          # Maestro, against a running simulator/emulator
-npm run e2e:memory:android  # store open/back loop, fails if memory keeps growing
-npm run e2e:bench:android   # bench app vs react-native-maps (release build)
-npm run e2e:bench:ios       # bench app on the simulator, one library per build (release build)
+pnpm e2e:web             # Playwright
+pnpm e2e:native          # Maestro, against a running simulator/emulator
+pnpm e2e:memory:android  # store open/back loop, fails if memory keeps growing
+pnpm e2e:bench:android   # bench app vs react-native-maps (release build)
+pnpm e2e:bench:ios       # bench app on the simulator, one library per build (release build)
 ```
 
 The example app in [`example/`](example/) is a store map with 300 markers that runs the same flow

@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test:android": "cd example/android && ./gradlew :bounceapp-react-native-google-maps:testDebugUnitTest",
     "test:ios": "cd ios && swift test",
-    "e2e:web": "cd example && npx playwright test",
+    "e2e:web": "cd example && pnpm exec playwright test",
     "e2e:native": "cd example/e2e && maestro test -e APP_ID=${APP_ID:-com.usebounce.googlemaps.example} flows/",
     "e2e:memory:android": "example/e2e/memory/measure-android.sh",
     "e2e:bench:android": "python3 bench/e2e/run-android.py",
@@ -34,6 +34,7 @@
   },
   "author": "Bounce Engineering <code@usebounce.com>",
   "license": "MIT",
+  "packageManager": "pnpm@12.18.0",
   "homepage": "https://github.com/Bounceapp/react-native-google-maps#readme",
   "dependencies": {
     "@googlemaps/js-api-loader": "^2.1.3"

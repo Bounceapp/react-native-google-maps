@@ -4,27 +4,28 @@ const path = require('path');
 
 const config = getDefaultConfig(__dirname);
 
-// npm v7+ will install ../node_modules/react and ../node_modules/react-native because of peerDependencies.
-// To prevent the incompatible react-native between ./node_modules/react-native and ../node_modules/react-native,
-// excludes the one from the parent folder when bundling.
-config.resolver.blockList = [
-  ...Array.from(config.resolver.blockList ?? []),
-  // On windows the path will resolve with `\`. We need to escape it with `\\` for the RegExp.
-  new RegExp(path.resolve('..', 'node_modules', 'react').replace(/\\/g, '\\\\')),
-  new RegExp(path.resolve('..', 'node_modules', 'react-native').replace(/\\/g, '\\\\')),
-];
-
 config.resolver.nodeModulesPaths = [
   path.resolve(__dirname, './node_modules'),
   path.resolve(__dirname, '../node_modules'),
 ];
+
+// The library's source lives in ../src, outside this app. Files there import react and react-native
+// too, and Metro must give them this app's copies: a second copy of React breaks hooks. pnpm keeps
+// each package once in node_modules/.pnpm, so the two lookups usually end at the same files, but
+// that depends on peer dependency versions lining up. Resolving these packages as if the app's entry
+// file imported them makes it hold regardless.
+const singletons = new Set(['react', 'react-native']);
+const appEntry = path.resolve(__dirname, 'index.ts');
 
 // Resolve the library to its TypeScript source so edits show up without a build step.
 const libraryEntry = path.resolve(__dirname, '..', 'src', 'index.ts');
 const defaultResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (moduleName === '@bounceapp/react-native-google-maps') return { type: 'sourceFile', filePath: libraryEntry };
-  return (defaultResolveRequest ?? context.resolveRequest)(context, moduleName, platform);
+  const packageName = moduleName.split('/')[0];
+  const resolve = defaultResolveRequest ?? context.resolveRequest;
+  if (singletons.has(packageName)) return resolve({ ...context, originModulePath: appEntry }, moduleName, platform);
+  return resolve(context, moduleName, platform);
 };
 
 config.watchFolders = [path.resolve(__dirname, '..')];

@@ -63,28 +63,33 @@ with no sensible default (ids, positions) are `@Required` / `.required` on both 
 
 ## Commands
 
+Node comes from `mise.toml` (`mise install`) and packages from pnpm, pinned in `packageManager`
+(`corepack enable` once). The root, `example/` and `bench/` are one pnpm workspace with one
+`pnpm-lock.yaml`; `pnpm install` at the root installs all three. Dependency build scripts are
+allowlisted in `pnpm-workspace.yaml` (`allowBuilds`).
+
 ```sh
-npm run typecheck && npm run lint && npm test   # always run before finishing
-npm run test:ios                                # SwiftPM, runs on the Mac, no simulator
-npm run test:android                            # needs example/android (prebuild first)
+pnpm typecheck && pnpm lint && pnpm test   # always run before finishing
+pnpm test:ios                               # SwiftPM, runs on the Mac, no simulator
+pnpm test:android                           # needs example/android (prebuild first)
 ```
 
 Native example builds (run from `example/`):
 
 ```sh
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ANDROID_HOME=~/Library/Android/sdk
-CI=1 npx expo prebuild --platform android|ios        # writes keys from .env into native config
+CI=1 pnpm exec expo prebuild --platform android|ios        # writes keys from .env into native config
 cd android && ./gradlew :app:assembleDebug -PreactNativeDevServerPort=8082
 cd ios && xcodebuild -workspace RNGoogleMapsExample.xcworkspace -scheme RNGoogleMapsExample \
   -sdk iphonesimulator -destination "platform=iOS Simulator,name=iPhone 17 Pro" -derivedDataPath build
-npx expo start --port 8082                            # Metro (not in CI mode, which doesn't watch files)
+pnpm exec expo start --port 8082                            # Metro (not in CI mode, which doesn't watch files)
 ```
 
 E2E (the app must be installed, with Metro running for debug builds):
 
 ```sh
 cd example/e2e && maestro --device <udid|emulator-5554> test -e APP_ID=com.usebounce.googlemaps.example flows/
-cd example && npx playwright test
+cd example && pnpm exec playwright test
 ANDROID_SERIAL=emulator-5554 ADB=~/Library/Android/sdk/platform-tools/adb example/e2e/memory/measure-android.sh
 ```
 
@@ -102,15 +107,15 @@ for custom schemes, so the harness taps instead. Run the benchmarks one at a tim
 idle machine.
 
 ```sh
-cd bench && CI=1 npx expo prebuild --platform android
+cd bench && CI=1 pnpm exec expo prebuild --platform android
 cd bench/android && ./gradlew :app:assembleRelease && adb -s emulator-5554 install -r app/build/outputs/apk/release/app-release.apk
-ANDROID_SERIAL=emulator-5554 npm run e2e:bench:android -- --count 300 2000 --rounds 3
+ANDROID_SERIAL=emulator-5554 pnpm e2e:bench:android -- --count 300 2000 --rounds 3
 
-cd bench && CI=1 BENCH_IOS_LIB=react-native-google-maps npx expo prebuild --platform ios --clean   # or rn-maps
+cd bench && CI=1 BENCH_IOS_LIB=react-native-google-maps pnpm exec expo prebuild --platform ios --clean   # or rn-maps
 cd bench/ios && xcodebuild -workspace RNGoogleMapsBench.xcworkspace -scheme RNGoogleMapsBench -configuration Release \
   -sdk iphonesimulator -destination "platform=iOS Simulator,name=iPhone 17 Pro" -derivedDataPath build
 xcrun simctl install <udid> bench/ios/build/Build/Products/Release-iphonesimulator/RNGoogleMapsBench.app
-npm run e2e:bench:ios -- --udid <udid> --lib react-native-google-maps --count 300 2000               # or --lib rn-maps
+pnpm e2e:bench:ios -- --udid <udid> --lib react-native-google-maps --count 300 2000               # or --lib rn-maps
 ```
 
 Gotchas: Gradle's release bundling task doesn't see library sources in `..`, so after changing
@@ -217,7 +222,7 @@ installed side by side.
 Commit messages and PR titles follow [Conventional Commits](https://www.conventionalcommits.org/):
 `type(scope): summary`. PRs are squash-merged with the title as the commit on `main` and the
 description as its body. The rules live in `commitlint.config.cjs`; the `commit-msg` hook in
-`.githooks/` (switched on by `npm install`) checks each commit, and CI's "Conventional commits"
+`.githooks/` (switched on by `pnpm install`) checks each commit, and CI's "Conventional commits"
 job checks the PR title and every commit the PR adds.
 
 - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`, `chore`, `revert`.

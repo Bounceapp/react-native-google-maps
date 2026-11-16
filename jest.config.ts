@@ -5,7 +5,7 @@ const config: Config = {
     {
       displayName: 'native',
       preset: 'jest-expo/ios',
-      roots: ['<rootDir>/src'],
+      roots: ['<rootDir>/src', '<rootDir>/plugin'],
       testPathIgnorePatterns: ['\\.web\\.test\\.tsx?$'],
     },
     {

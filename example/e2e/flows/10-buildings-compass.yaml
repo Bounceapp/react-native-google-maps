@@ -1,0 +1,32 @@
+appId: ${APP_ID}
+name: The compass shows on a rotated map and compassEnabled hides it
+---
+- runFlow: ../subflows/open-map.yaml
+# The compass only shows while the map is rotated or tilted. Its accessibility label is "Compass"
+# on Android and "Map bearing" on iOS.
+- tapOn:
+    id: rotate
+- extendedWaitUntil:
+    visible: "(Compass|Map bearing).*"
+    timeout: 5000
+# Lean turns buildingsEnabled and compassEnabled off. Buildings have no accessibility element, so
+# the flow only checks that the map takes the change and stays usable.
+- tapOn:
+    id: map-ui
+- extendedWaitUntil:
+    visible:
+      text: ".*ui:lean.*"
+    timeout: 5000
+- extendedWaitUntil:
+    notVisible: "(Compass|Map bearing).*"
+    timeout: 5000
+- tapOn:
+    id: map-ui
+- extendedWaitUntil:
+    visible:
+      text: ".*ui:full.*"
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "(Compass|Map bearing).*"
+    timeout: 5000
+- assertVisible: "Store 1(\\. )?"

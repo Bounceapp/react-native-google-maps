@@ -343,6 +343,8 @@ function dynamicOptions(p: GoogleMapProps): google.maps.MapOptions {
       zoomControlOptions: { position: ZOOM_CONTROL_POSITIONS[p.zoomControlsPosition] },
     }),
     rotateControl: false,
+    // buildingsEnabled and compassEnabled have no Maps JS equivalent: raster maps have no 3D
+    // buildings, and there is no compass.
     // Rotation and tilt only exist on vector maps, which need a mapId.
     ...(p.mapId && {
       headingInteractionEnabled: p.rotateEnabled !== false,

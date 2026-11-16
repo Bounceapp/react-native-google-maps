@@ -12,6 +12,13 @@ def safeExtGet(prop, fallback) {
   rootProject.ext.has(prop) ? rootProject.ext.get(prop) : fallback
 }
 
+// The Maps SDK version: a root `ext.googlePlayServicesMapsVersion`, else the Gradle property the
+// config plugin writes to gradle.properties (app.plugin.js), else our default.
+def playServicesMapsVersion = safeExtGet(
+  'googlePlayServicesMapsVersion',
+  rootProject.findProperty('rnGoogleMaps.playServicesMapsVersion') ?: '20.1.0'
+)
+
 android {
   namespace "com.usebounce.googlemaps"
   defaultConfig {
@@ -24,7 +31,7 @@ android {
 }
 
 dependencies {
-  implementation "com.google.android.gms:play-services-maps:${safeExtGet('googlePlayServicesMapsVersion', '20.1.0')}"
+  implementation "com.google.android.gms:play-services-maps:${playServicesMapsVersion}"
   // The host Activity's lifecycle (findViewTreeLifecycleOwner). React Native apps ship it already.
   implementation "androidx.lifecycle:lifecycle-runtime:2.6.2"
   // ReactFontManager: iconView text finds the fonts the app loaded, as <Text> does. The app's

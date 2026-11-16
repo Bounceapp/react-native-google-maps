@@ -176,10 +176,17 @@ the iOS SDK 11.2.0, with our resolution switched off: the flow fails on both. Si
 (zIndex set at creation, or raised later) went to the right marker, so the SDKs' rule isn't plain
 creation order, but the focus case is the one Bounce has.
 
-So on a marker tap the views pick the marker themselves: the topmost (zIndex) tappable marker
-whose icon, anchored and rotated as drawn, contains the finger; on a tie, the SDK's choice, else
-the most recently added marker. Since the SDK's choice wins a tie, a second tap on two markers
-with the same zIndex can switch between them (the Android SDK cycles through overlapping markers). iOS
+So on a marker tap the views pick the marker themselves. Of the tappable markers whose icon,
+anchored and rotated as drawn, contains the finger, the one whose anchor point (the marker's
+position on screen) is nearest to it wins; on equal distance, the higher zIndex; then the SDK's
+choice, else the most recently added marker. Nearest, not topmost: with dense pins (Bounce's store
+map) a tap aimed at one pin often lands on a neighbour whose icon overlaps it, and "topmost" gives
+it to the neighbour. The focus case still works, since the focused pin was the nearest one when it
+was tapped and its anchor doesn't move. The cost is one squared distance per marker under the
+finger, from the screen point the hit test computes anyway. Since the SDK's choice wins a full tie,
+a second tap on two markers at the same spot with the same zIndex can switch between them (the
+Android SDK cycles through overlapping markers). Web doesn't do this: Maps JS gives a click to the
+topmost marker element, and resolving it ourselves would mean catching clicks on the whole map. iOS
 already skips untappable markers (`isTappable`); Android's SDK has no such setting, so a tap the
 SDK gives to an untappable marker goes to a tappable one underneath, or else to `onPress` with the
 touched coordinate. Flat markers turn with the map's bearing; tilt is ignored, so on a tilted map a
@@ -189,7 +196,7 @@ flat marker's tap area is approximate.
 
 | | Android | iOS | Web |
 |---|---|---|---|
-| SDK | play-services-maps | GoogleMaps 11.x xcframework, vendored by the podspec (Google dropped CocoaPods after 10.15) | Maps JS API via `@googlemaps/js-api-loader` |
+| SDK | play-services-maps 20.1.0 by default | GoogleMaps 11.x xcframework, vendored by the podspec (Google dropped CocoaPods after 10.15), or the `GoogleMaps` pod (see below) | Maps JS API via `@googlemaps/js-api-loader` |
 | API key | `com.google.android.geo.API_KEY` manifest meta-data | `GMSApiKey` in Info.plist | `apiKey` prop |
 | Markers | `Marker` | `GMSMarker` | `AdvancedMarkerElement` (needs `mapId`; no fallback to the deprecated `google.maps.Marker`) |
 | `mapStyle` | `MapStyleOptions` | `GMSMapStyle` | `styles` (only without `mapId`) |
@@ -197,9 +204,30 @@ flat marker's tap area is approximate.
 | `mapType` | `GoogleMap.mapType` | `GMSMapView.mapType` | `mapTypeId` (`normal` → `roadmap`) |
 
 Expo's built-in config (`ios.config.googleMapsApiKey`, `android.config.googleMaps.apiKey`)
-writes both native keys, so there is no config plugin. On iOS the library hands `GMSApiKey` to
-`GMSServices` itself, right before the first map is created, so an app that writes the Info.plist
-key by other means works too; it doesn't depend on the AppDelegate patch Expo's config adds.
+writes both native keys, so the config plugin doesn't touch them. On iOS the library hands
+`GMSApiKey` to `GMSServices` itself, right before the first map is created, so an app that writes
+the Info.plist key by other means works too; it doesn't depend on the AppDelegate patch Expo's config adds.
+
+**The SDK version is an option because an app holds one copy of each SDK.** The Bounce app ships
+this library next to react-native-maps, whose Google provider links play-services-maps 19.x and
+the `GoogleMaps` pod 9.4.0. Two copies of the iOS SDK can't share one binary, and Gradle would
+silently resolve two Android versions to the newer one under react-native-maps' feet. So
+the config plugin (`app.plugin.js`) takes `android.playServicesMapsVersion` and
+`ios.googleMapsPodVersion`, and writes them where the native build files can read them, the
+standard Expo places:
+
+- Android: the Gradle property `rnGoogleMaps.playServicesMapsVersion` in `gradle.properties`.
+  `android/build.gradle` reads it after a root `ext.googlePlayServicesMapsVersion`, which stays
+  the first choice for apps that already set it.
+- iOS: `rnGoogleMaps.googleMapsPodVersion` in `Podfile.properties.json`, which the podspec reads
+  from the installation root, as expo-modules-autolinking does. When it is set, the podspec
+  depends on `GoogleMaps` at that version and skips the download and the vendored files; when it
+  isn't, nothing changes.
+
+The defaults stay the newest SDKs; the option only exists to match another library. The code uses
+no API newer than play-services-maps 19.1.0 or GoogleMaps 9.4.0: the example builds with both
+(`EXAMPLE_PLAY_SERVICES_MAPS_VERSION` / `EXAMPLE_GOOGLE_MAPS_POD_VERSION` at prebuild, see
+AGENTS.md), with no availability checks needed, in Swift 6 mode too.
 
 ## Testing
 

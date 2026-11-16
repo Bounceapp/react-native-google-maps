@@ -20,7 +20,7 @@ name: Map type switches through every type and keeps the markers
     text: ".*markers:300.*type:normal.*"
 # The SDK rebuilds its accessibility tree after a map type change, so give the markers a moment.
 - extendedWaitUntil:
-    visible: "Store 0(\\. )?"
+    visible: "Store 1(\\. )?"
     timeout: 10000
 - extendedWaitUntil:
     visible: "Store 299(\\. )?"

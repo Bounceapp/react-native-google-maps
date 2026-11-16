@@ -18,6 +18,8 @@ An Expo module that renders Google Maps on Android, iOS (Google's SDK, not Apple
 
 - `src/`: public API in `types.ts`, `GoogleMap.tsx` (native), `GoogleMap.web.tsx`, shared logic in
   `internal/`.
+- `app.plugin.js`: the Expo config plugin entry. `plugin/withGoogleMapsSdk.js` picks the Maps SDK
+  versions.
 - `android/src/main/java/com/usebounce/googlemaps/` and `ios/`: the native views
   (`RNGoogleMapsView.*`).
 - `example/`: the app for development and E2E (`e2e/flows` Maestro, `e2e/web` Playwright,
@@ -53,6 +55,14 @@ cd android && mise exec -- ./gradlew --no-daemon :app:assembleDebug -PreactNativ
 cd ios && mise exec -- xcodebuild -workspace RNGoogleMapsExample.xcworkspace -scheme RNGoogleMapsExample \
   -sdk iphonesimulator -destination "platform=iOS Simulator,name=iPhone 17 Pro" -derivedDataPath build
 pnpm exec expo start --port 8082            # Metro; not with CI=1, which doesn't watch files
+```
+
+To check the library still builds against the older SDKs react-native-maps links, prebuild the
+example with the config plugin's options set, run `pod install` and build as above. Then prebuild
+again without them (the plugin removes its keys) to get the defaults back:
+
+```sh
+CI=1 EXAMPLE_PLAY_SERVICES_MAPS_VERSION=19.1.0 EXAMPLE_GOOGLE_MAPS_POD_VERSION=9.4.0 pnpm exec expo prebuild
 ```
 
 E2E (app installed, Metro running for debug builds):
@@ -111,7 +121,9 @@ pnpm e2e:bench:ios --udid <udid> --lib react-native-google-maps --count 300 2000
 - **Maestro can't act during an animation on iOS** (XCTest waits for the app to be still). Have the
   app interrupt itself (`09-camera-interrupted.yaml`) and assert on timings the app measured. For
   an ad-hoc real gesture, use `axe tap|swipe|describe-ui --udid …`.
-- **The iOS SDK is vendored** by `ios/RNGoogleMaps.podspec` into `ios/GoogleMaps/`. To upgrade,
+- **The iOS SDK is vendored** by `ios/RNGoogleMaps.podspec` into `ios/GoogleMaps/`, unless the
+  config plugin's `ios.googleMapsPodVersion` is set (README, "Maps SDK version"). An app that also
+  ships react-native-maps sets it, or it links the SDK twice. To upgrade,
   change the version and the checksum together, from the `binaryTarget` in
   https://github.com/googlemaps/ios-maps-sdk/blob/main/Package.swift. Delete `ios/GoogleMaps/` to
   force a re-download.
@@ -130,9 +142,11 @@ pnpm e2e:bench:ios --udid <udid> --lib react-native-google-maps --count 300 2000
   `deinit`. Re-run `pod install` after adding a header.
 - **iOS: `deinit` must not touch the `lazy var` feature layers** (fatal error). It only calls
   `mapView?.clear()`.
-- **Keep our marker hit testing** (`MarkerHitTest.kt`, `topmostMarker` on iOS). Both SDKs give taps
-  to the wrong one of overlapping markers; `02-marker-press.yaml` fails without it, and synthetic
-  overlaps don't show the bug.
+- **Keep our marker hit testing** (`nearestHit` in `MarkerHitTest.kt`, `nearestMarker` on iOS). Both
+  SDKs give taps to the wrong one of overlapping markers. Ours gives the tap to the marker whose
+  anchor is nearest the finger, then the higher zIndex. `02-marker-press.yaml` fails without it,
+  `11-nearest-marker.yaml` checks the nearest-anchor rule, and synthetic overlaps don't show the
+  SDK bug.
 - **Web: Maps JS swallows a second click within about 300 ms.** Tests wait 400 ms between taps on
   the same marker.
 - **Android records need `@OptimizedRecord`.**

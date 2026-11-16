@@ -2,8 +2,9 @@ appId: ${APP_ID}
 name: Renders the map with 300 tappable markers
 ---
 - runFlow: ../subflows/open-map.yaml
-# Markers are native SDK objects, exposed to accessibility through their label.
+# Markers are native SDK objects, exposed to accessibility through their label. Flows check Store 1,
+# not Store 0: Stores 114 and 120 are drawn over Store 0, and Android then sometimes leaves it out.
 - extendedWaitUntil:
-    visible: "Store 0(\\. )?"
+    visible: "Store 1(\\. )?"
     timeout: 10000
 - assertVisible: "Store 299(\\. )?"

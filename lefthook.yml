@@ -4,13 +4,15 @@
 pre-commit:
   jobs:
     - name: oxlint
-      glob: "{src/*,src/**/*}.{ts,tsx,js,jsx,mjs,cjs}"
+      glob:
+        - "{src/*,src/**/*,plugin/*,plugin/**/*}.{ts,tsx,js,jsx,mjs,cjs}"
+        - "app.plugin.js"
       run: node_modules/.bin/oxlint --fix --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
 
     # Same paths as oxlint. oxfmt skips the file types it does not format.
     - name: oxfmt
-      glob: "{src/*,src/**/*}"
+      glob: "{src/*,src/**/*,plugin/*,plugin/**/*,app.plugin.js}"
       run: node_modules/.bin/oxfmt --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
 

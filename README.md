@@ -58,7 +58,8 @@ key for each platform you ship.
 npx expo install @bounceapp/react-native-google-maps
 ```
 
-Native keys go where Expo's built-in config already puts them, so there is no config plugin:
+Native keys go where Expo's built-in config already puts them, so the config plugin is only
+needed to change the Maps SDK version (see [Maps SDK version](#maps-sdk-version)):
 
 ```jsonc
 // app.json
@@ -112,8 +113,43 @@ await mapRef.current?.fitBounds(coordinates, { padding: 24 });
 
 > [!NOTE]
 > On iOS the Maps SDK is downloaded by the podspec at `pod install` (Google now ships it only
-> through Swift Package Manager), so the first install needs network access. Remove any other pod
-> that depends on the `GoogleMaps` pod, such as react-native-maps, or the SDK is linked twice.
+> through Swift Package Manager), so the first install needs network access. An app with another
+> pod that depends on the `GoogleMaps` pod, such as react-native-maps, would link the SDK twice:
+> use the `GoogleMaps` pod instead, as below.
+
+### Maps SDK version
+
+An app holds one copy of each Maps SDK. When another library in the app links its own (such as
+react-native-maps), use the config plugin to build this library against the same version:
+
+```jsonc
+// app.json
+{
+  "expo": {
+    "plugins": [
+      [
+        "@bounceapp/react-native-google-maps",
+        {
+          "android": { "playServicesMapsVersion": "19.1.0" },
+          "ios": { "googleMapsPodVersion": "9.4.0" }
+        }
+      ]
+    ]
+  }
+}
+```
+
+| Option | Default | Effect |
+|---|---|---|
+| `android.playServicesMapsVersion` | `20.1.0` | Version of `com.google.android.gms:play-services-maps`. A root `ext.googlePlayServicesMapsVersion` in `android/build.gradle` still wins. |
+| `ios.googleMapsPodVersion` | unset: the vendored GoogleMaps 11.2.0 xcframework | Depend on the `GoogleMaps` CocoaPod at this version instead of vendoring the SDK. Google published the pod up to 10.15. |
+
+Both options are optional. Re-run `npx expo prebuild` after changing them. The plugin writes
+`rnGoogleMaps.playServicesMapsVersion` to `android/gradle.properties` and
+`rnGoogleMaps.googleMapsPodVersion` to `ios/Podfile.properties.json`, so a bare React Native app
+can set those keys by hand. The library is built against play-services-maps 19.1.0 and
+GoogleMaps 9.4.0 (the versions react-native-maps uses) as well as the defaults; older versions are
+not checked.
 
 ## Benchmarks
 
@@ -195,7 +231,9 @@ only paused and resumed on detach and re-attach. Re-creating it on every re-atta
 
 **SDK bugs are fixed, not passed on.** Both native SDKs can give a tap to the wrong one of
 overlapping markers: a focused pin raised above its neighbours loses the tap to one underneath.
-react-native-google-maps resolves the tap itself, so the marker drawn on top gets it.
+react-native-google-maps resolves the tap itself: of the markers under the finger, the one whose
+anchor (its position on the map) is nearest gets it, so a tap aimed at one of several dense pins
+reaches it; on equal distance, the higher `zIndex` wins.
 
 The reasoning behind each decision is in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -207,7 +245,7 @@ All props and types, with docs, are in [`src/types.ts`](src/types.ts).
 |---|---|
 | **Data** | `markers`, `polylines`, `polygons`, `circles`: arrays of plain objects keyed by `id` |
 | **Camera** | `initialCamera` (`center`, `zoom`, `bearing`, `tilt`), `padding`, `minZoom`, `maxZoom` |
-| **Look** | `mapType` (`normal`, `satellite`, `hybrid`, `terrain`), `mapId`, `mapStyle`, `liteMode` (Android) |
+| **Look** | `mapType` (`normal`, `satellite`, `hybrid`, `terrain`), `mapId`, `mapStyle`, `liteMode` (Android), `buildingsEnabled` (native), `compassEnabled` (native) |
 | **Gestures** | `scrollEnabled`, `zoomEnabled`, `rotateEnabled`, `tiltEnabled`, `zoomControlsEnabled`, `zoomControlsPosition` (web), `gestureHandling` (web) |
 | **Location** | `showsUserLocation` (native, needs the location permission) |
 | **Events** | `onMapReady`, `onPress`, `onMarkerPress`, `onCameraMoveStart`, `onCameraIdle` |
@@ -254,12 +292,16 @@ those today, react-native-maps is the better choice.
 
 | | Android | iOS | Web |
 |---|---|---|---|
+| Maps SDK | play-services-maps 20.1.0, or `playServicesMapsVersion` | GoogleMaps 11.2.0 (vendored), or the `GoogleMaps` pod at `googleMapsPodVersion` | Maps JS API (latest) |
 | `padding` | SDK padding | SDK padding | only used by `fitBounds` |
 | `tappable: false` | tap falls through | tap falls through | not clickable |
+| Tap on overlapping markers | the marker whose anchor is nearest the finger, then the higher `zIndex` | same | the marker drawn on top (Maps JS gives the click to the topmost element) |
 | Icon that can't be loaded | marker hidden, or keeps its previous icon | same | image hidden |
 | `liteMode` | ✅ | – | – |
 | `zoomControlsEnabled` | ✅ | – | ✅ |
 | `zoomControlsPosition` | – (bottom right) | – | ✅ |
+| `buildingsEnabled` | ✅ | ✅ | – (raster maps have no 3D buildings) |
+| `compassEnabled` | ✅ (default `true`) | ✅ (default `true`, while the SDK's own default hides it) | – (Maps JS has no compass) |
 | `showsUserLocation` | ✅ (needs permission) | ✅ (needs permission) | – |
 | `mapStyle` | ignored when `mapId` is set | same | same, and markers need a `mapId`, so a styled map with markers uses cloud styling |
 | `mapType` | ✅ | ✅ | ✅ (with a `mapId`, satellite and hybrid switch to raster rendering and take a moment to load) |

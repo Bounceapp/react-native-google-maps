@@ -28,7 +28,9 @@ const MAP_TYPES: MapType[] = ['normal', 'satellite', 'hybrid', 'terrain'];
 const NEVER_LOADS = { uri: 'https://192.0.2.1/pin.png' };
 
 // For the tap tests, north of every store: "Ghost" isn't tappable, and neither is "Cover", which
-// lies on top of the tappable "Base".
+// lies on top of the tappable "Base". "Wide" is drawn over all of "Near" (its anchor 0.01° east,
+// about 30 dp at zoom 12), so a tap on Near's anchor is on both and goes to the nearer anchor, Near,
+// although Wide has the higher zIndex.
 const TAP_PINS: MarkerData[] = [
   {
     id: 'ghost',
@@ -50,6 +52,22 @@ const TAP_PINS: MarkerData[] = [
     coordinate: { latitude: 38.77, longitude: -9.1 },
     icon: PINS.green,
     accessibilityLabel: 'Base pin',
+  },
+  {
+    id: 'near',
+    coordinate: { latitude: 38.77, longitude: -9.17 },
+    icon: PINS.green,
+    anchor: { x: 0.5, y: 0.5 },
+    accessibilityLabel: 'Near pin',
+  },
+  {
+    id: 'wide',
+    coordinate: { latitude: 38.77, longitude: -9.16 },
+    icon: PINS.orange,
+    iconSize: { width: 100, height: 40 },
+    anchor: { x: 0.5, y: 0.5 },
+    zIndex: 5,
+    accessibilityLabel: 'Wide pin',
   },
 ];
 
@@ -118,6 +136,8 @@ export function MapScreen({ navigation, route }: Props) {
   const [status, setStatus] = useState('loading');
   const [lastEvent, setLastEvent] = useState('none');
   const [tapPins, setTapPins] = useState(false);
+  // "lean" turns off 3D buildings and the compass, like the react-native-maps arm in Bounce.
+  const [mapUi, setMapUi] = useState<'full' | 'lean'>('full');
   // How the last slow animateCamera call settled; a gesture during it must not leave it hanging.
   const [animation, setAnimation] = useState('idle');
   // An extra pin created with an icon that never loads, then switched to a loaded one.
@@ -264,6 +284,8 @@ export function MapScreen({ navigation, route }: Props) {
         mapType={mapType}
         zoomControlsEnabled={Platform.OS === 'web'}
         zoomControlsPosition="topRight"
+        buildingsEnabled={mapUi === 'full'}
+        compassEnabled={mapUi === 'full'}
         padding={{ top: 0, right: 0, bottom: 140, left: 0 }}
         onMapReady={() => setStatus('ready')}
         onPress={() => {
@@ -283,7 +305,7 @@ export function MapScreen({ navigation, route }: Props) {
 
       <View style={styles.panel}>
         <Text testID="status" style={styles.status}>
-          {`status:${status} markers:${markers.length} focused:${focusedId ?? '-'} event:${lastEvent} type:${mapType} shapes:${polygons.length + circles.length} animation:${animation}`}
+          {`status:${status} markers:${markers.length} focused:${focusedId ?? '-'} event:${lastEvent} type:${mapType} shapes:${polygons.length + circles.length} animation:${animation} ui:${mapUi}`}
         </Text>
         <View style={styles.row}>
           <Button
@@ -338,6 +360,16 @@ export function MapScreen({ navigation, route }: Props) {
             onPress={() =>
               setMapType((t) => MAP_TYPES[(MAP_TYPES.indexOf(t) + 1) % MAP_TYPES.length])
             }
+          />
+          <Button
+            title={`UI: ${mapUi}`}
+            testID="map-ui"
+            onPress={() => setMapUi((v) => (v === 'full' ? 'lean' : 'full'))}
+          />
+          <Button
+            title="Rotate"
+            testID="rotate"
+            onPress={() => void mapRef.current!.animateCamera({ bearing: 90 }, { duration: 0 })}
           />
           <Button title="Tap pins" testID="tap-pins" onPress={() => setTapPins((v) => !v)} />
           <Button

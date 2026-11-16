@@ -29,4 +29,4 @@ name: The compass shows on a rotated map and compassEnabled hides it
 - extendedWaitUntil:
     visible: "(Compass|Map bearing).*"
     timeout: 5000
-- assertVisible: "Store 0(\\. )?"
+- assertVisible: "Store 1(\\. )?"

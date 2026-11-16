@@ -17,7 +17,7 @@ name: Store open/back loop (CVR-13531 repro) keeps the map alive
           visible:
             text: ".*status:ready markers:300.*"
           timeout: 5000
-- assertVisible: "Store 0(\\. )?"
+- assertVisible: "Store 1(\\. )?"
 - tapOn: "Store 7(\\. )?"
 - extendedWaitUntil:
     visible:

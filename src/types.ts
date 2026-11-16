@@ -33,10 +33,88 @@ export type EdgeInsets = {
  * hides it under a marker with a higher `zIndex`.
  */
 export type CollisionBehavior =
-  'required' | 'requiredAndHidesOptional' | 'optionalAndHidesLowerPriority';
+  | 'required'
+  | 'requiredAndHidesOptional'
+  | 'optionalAndHidesLowerPriority';
 
 /** Fraction of the icon placed on the coordinate. `{ x: 0.5, y: 1 }` (bottom centre) is the default. */
 export type Anchor = { x: number; y: number };
+
+/**
+ * A box. Lays its children out in a line (`flexDirection`, default `column`), centred on both
+ * axes, and is as large as they are plus padding and border unless `width` / `height` say otherwise.
+ */
+export type MarkerViewStyle = {
+  flexDirection?: 'row' | 'column';
+  /** Space between children, in dp/pt. */
+  gap?: number;
+  width?: number;
+  height?: number;
+  padding?: number;
+  paddingHorizontal?: number;
+  paddingVertical?: number;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  /** Any CSS colour RN understands. Transparent when omitted. */
+  backgroundColor?: string;
+  borderRadius?: number;
+  borderWidth?: number;
+  /** Defaults to black. */
+  borderColor?: string;
+  /**
+   * The shadow of the background shape, as React Native's iOS shadow props. Drawn the same way on
+   * every platform (not as an Android elevation), and clipped to the root view: give the root
+   * padding for the shadow to fall in.
+   */
+  shadowColor?: string;
+  shadowOpacity?: number;
+  shadowRadius?: number;
+  shadowOffset?: { width: number; height: number };
+};
+
+/** One line of text, never wrapped. */
+export type MarkerTextStyle = {
+  /** Defaults to black. */
+  color?: string;
+  /** dp/pt. Defaults to 14. */
+  fontSize?: number;
+  /**
+   * A font the app has loaded (expo-font, or bundled in the app) by its React Native name, which
+   * carries the weight, e.g. `Inter_600SemiBold`. Defaults to the system font.
+   */
+  fontFamily?: string;
+  letterSpacing?: number;
+  /** Height of the line box; the text is centred in it. Defaults to the font's own line height. */
+  lineHeight?: number;
+};
+
+export type MarkerImageStyle = {
+  width: number;
+  height: number;
+  /** Paints the image's opaque pixels this colour, like React Native's `tintColor`. */
+  tintColor?: string;
+};
+
+/**
+ * The view a marker shows instead of an `icon`, as Google's `iconView`. A plain description, not
+ * React views: the library draws it natively, once per distinct tree, into a bitmap that markers
+ * showing the same tree share. Children of a `view` are drawn in order, later ones on top.
+ */
+export type MarkerViewNode =
+  | { type: 'view'; style?: MarkerViewStyle; children?: MarkerViewNode[] }
+  | { type: 'text'; text: string; style?: MarkerTextStyle }
+  | { type: 'image'; source: ImageSourcePropType; style: MarkerImageStyle };
+
+/**
+ * How a marker enters the map. `pop`: it starts transparent and centred on its coordinate, and
+ * moves into place while fading in (150 ms, ease-out); on iOS and web it also grows from 60%
+ * size. Android markers can't scale without visible flicker, so there it only fades and moves.
+ * Skipped when the system's reduce motion setting is on (on Android, when animations are off).
+ * Named after the iOS SDK's `appearAnimation`, but our motion, not the SDK's own pop.
+ */
+export type MarkerAppearAnimation = 'none' | 'pop';
 
 export type MarkerData = {
   id: string;
@@ -53,6 +131,14 @@ export type MarkerData = {
    * side. Native decodes straight to this size, so a large image costs its icon's bitmap, not its own.
    */
   iconSize?: { width: number; height: number };
+  /**
+   * Shown instead of `icon` (and `iconSize`), as with the SDKs' `iconView`. The marker is as large
+   * as the root view, and `anchor` is a fraction of that. Its images load like icons: the marker
+   * stays hidden, or on its previous look, until all of them have.
+   */
+  iconView?: MarkerViewNode;
+  /** Defaults to `none`. Plays once, when the marker first shows. See {@link MarkerAppearAnimation}. */
+  appearAnimation?: MarkerAppearAnimation;
   anchor?: Anchor;
   zIndex?: number;
   /** 0..1 */

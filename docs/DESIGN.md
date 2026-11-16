@@ -67,6 +67,34 @@ it is slow with hundreds of pins. Here markers are plain objects:
 Icons are `ImageSourcePropType` (`require('./pin.png')` or `{ uri }`) resolved through
 `Image.resolveAssetSource`. They are loaded natively, scaled to the given size and cached.
 
+### Why `iconView` is a description, not React views
+
+Some markers need more than an image: a distance label with an icon and text, a ring around a
+dot. The SDKs' answer is `iconView` (Android `AdvancedMarkerOptions.iconView`, iOS
+`GMSMarker.iconView`), a live native view. Taking React children for it would bring back the
+react-native-maps model this library exists to avoid, so `iconView` is a small tree of plain
+objects (`view`, `text`, `image`) with a handful of style props:
+
+- It crosses the bridge as a flat pre-order list of one record type, like every other field,
+  and is diffed with the marker.
+- Native lays it out with a few lines of its own (children in a line, centred on both axes,
+  `MarkerViewLayout.kt` / `.swift`, unit tested), draws it once with a `Canvas` / Core Graphics
+  into a bitmap and hands that to the classic marker as its icon. The bitmap goes into the icon
+  cache under the tree's content, so equal trees share it, and taps, anchors and hit testing
+  work as for any icon. No view exists per marker and nothing redraws per frame.
+- Its images load through the icon loader, so the marker stays hidden (or on its previous look)
+  until they have, exactly as with `icon`.
+- Text uses fonts by their React Native name: `ReactFontManager` on Android (what `<Text>` and
+  expo-font use), `UIFont(name:)` on iOS.
+
+`appearAnimation: 'pop'` is the one animation. A classic marker can't scale, so for its 150 ms
+iOS shows the bitmap in a live `iconView` (Google's documented way to animate a marker), in a
+box that holds both the start and the rest, then goes back to the shared bitmap. Android has no
+`iconView` on classic markers, and a new bitmap per frame was tried and dropped: the SDK draws
+nothing until each one is uploaded, so the marker flickers. There the pop animates only alpha
+and the anchor (from the centre to rest), which are cheap; it loses the growth. On both, the
+marker's anchor differs from the record's while it plays, so hit testing reads the record's.
+
 ### Why diffs go through a view function, not props
 
 The diff is sent with an imperative `applyMarkers(diff)` call rather than as a prop. Props would

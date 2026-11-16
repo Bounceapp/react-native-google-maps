@@ -6,7 +6,7 @@ import {
   polygonOptions,
   polylineOptions,
 } from '../internal/webLayers';
-import type { WireMarker } from '../internal/wire';
+import { toWireViewNodes, type WireMarker } from '../internal/wire';
 
 // Minimal fakes of the Maps JS API objects the layers touch.
 class FakeAdvancedMarker extends EventTarget {
@@ -67,6 +67,8 @@ function wire(overrides: Partial<WireMarker> = {}): WireMarker {
     latitude: 1,
     longitude: 2,
     icon: { uri: 'https://x/pin.png', width: 20, height: 30, scale: 1 },
+    iconView: [],
+    appearAnimation: 'none',
     anchorX: 0.5,
     anchorY: 0.5,
     zIndex: 0,
@@ -159,6 +161,110 @@ describe('WebMarkerLayer (advanced markers)', () => {
     layer.apply([wire({ id: 'a' }), wire({ id: 'b' })], []);
     layer.clear();
     expect(created.every((m) => m.map === null)).toBe(true);
+  });
+});
+
+describe('WebMarkerLayer iconView', () => {
+  const pill = toWireViewNodes({
+    type: 'view',
+    style: {
+      flexDirection: 'row',
+      gap: 4,
+      padding: 8,
+      backgroundColor: 'rgba(0,0,255,0.5)',
+      borderRadius: 99,
+    },
+    children: [
+      {
+        type: 'image',
+        source: { uri: 'https://x/walk.png' },
+        style: { width: 16, height: 16, tintColor: '#ffffff' },
+      },
+      {
+        type: 'text',
+        text: '5 min',
+        style: { color: '#ffffff', fontFamily: 'Inter', lineHeight: 21 },
+      },
+    ],
+  });
+  const viewMarker = (overrides: Partial<WireMarker> = {}) =>
+    wire({ icon: null, iconView: pill, anchorX: 0.5, anchorY: 1, ...overrides });
+
+  let animate: jest.Mock;
+  beforeEach(() => {
+    animate = jest.fn();
+    (HTMLElement.prototype as any).animate = animate;
+  });
+  afterEach(() => {
+    delete (HTMLElement.prototype as any).animate;
+    delete (window as any).matchMedia;
+  });
+
+  it('builds the view as centred flexbox, the image tinted through a mask', () => {
+    new WebMarkerLayer(map, jest.fn()).apply([viewMarker()], []);
+    const root = created[0].content as HTMLElement;
+    expect(root.style.display).toBe('flex');
+    expect(root.style.flexDirection).toBe('row');
+    expect(root.style.alignItems).toBe('center');
+    expect(root.style.gap).toBe('4px');
+    expect(root.style.paddingLeft).toBe('8px');
+    expect(root.style.borderRadius).toBe('99px');
+    const [icon, label] = Array.from(root.children) as HTMLElement[];
+    expect(icon.style.maskImage).toBe('url("https://x/walk.png")');
+    expect(icon.style.width).toBe('16px');
+    expect(label.textContent).toBe('5 min');
+    expect(label.style.whiteSpace).toBe('nowrap');
+    expect(label.style.fontFamily).toBe('Inter');
+    expect(label.style.lineHeight).toBe('21px');
+  });
+
+  it('shifts a view onto its anchor by percentages of its own size', () => {
+    new WebMarkerLayer(map, jest.fn()).apply([viewMarker({ anchorX: 0, anchorY: 0.5 })], []);
+    expect((created[0].content as HTMLElement).style.transform).toBe(
+      'translate(50%, 50%) rotate(0deg)'
+    );
+  });
+
+  it('keeps the element while the tree is equal and rebuilds it when it changes', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([viewMarker()], []);
+    const first = created[0].content;
+    layer.apply(
+      [viewMarker({ iconView: toWireViewNodes({ type: 'view', children: [] }), zIndex: 1 })],
+      []
+    );
+    expect(created[0].content).not.toBe(first);
+    const second = created[0].content;
+    layer.apply(
+      [viewMarker({ iconView: toWireViewNodes({ type: 'view', children: [] }), zIndex: 2 })],
+      []
+    );
+    expect(created[0].content).toBe(second);
+  });
+
+  it('pops in from 60%, centred on the coordinate, when first added', () => {
+    new WebMarkerLayer(map, jest.fn()).apply([viewMarker({ appearAnimation: 'pop' })], []);
+    // Anchored at the bottom centre, so the centre starts half the height lower.
+    expect(animate).toHaveBeenCalledWith(
+      [
+        { transform: 'translate(0%, 0%) rotate(0deg) translate(0%, 50%) scale(0.6)', opacity: 0 },
+        { transform: 'translate(0%, 0%) rotate(0deg)', opacity: 1 },
+      ],
+      { duration: 150, easing: 'ease-out' }
+    );
+  });
+
+  it('pops only on the first appearance, and not with reduced motion', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([viewMarker({ appearAnimation: 'pop' })], []);
+    layer.apply([viewMarker({ appearAnimation: 'pop', zIndex: 3 })], []);
+    expect(animate).toHaveBeenCalledTimes(1);
+
+    (window as any).matchMedia = (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+    });
+    layer.apply([viewMarker({ id: 'b', appearAnimation: 'pop' })], []);
+    expect(animate).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -166,3 +166,23 @@ test('the focused marker hides what it overlaps', async ({ page }) => {
   const focused = (await status(page).textContent())!.match(/focused:s(\d+)/)![1];
   await expect.poll(() => collision(`Store ${focused}`)).toBe('REQUIRED_AND_HIDES_OPTIONAL');
 });
+
+test('iconView markers render as DOM, take clicks and redraw when their tree changes', async ({
+  page,
+}) => {
+  const errors = await openMap(page);
+  await page.getByTestId('labels').click();
+  const label = marker(page, 'Label 5 min walk');
+  await expect(label).toContainText('5 min walk');
+  // The drawn view sizes the marker: the label is wider than it is tall.
+  const box = (await label.locator('div').first().boundingBox())!;
+  expect(box.width).toBeGreaterThan(box.height);
+
+  await marker(page, 'Ring').click({ force: true });
+  await expect(status(page)).toContainText('event:marker:ring');
+
+  await page.getByTestId('labels').click();
+  await expect(marker(page, 'Label 12 min drive')).toContainText('12 min drive');
+  await expect(marker(page, 'Label 5 min walk')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

@@ -1,6 +1,9 @@
 package com.usebounce.googlemaps
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
@@ -9,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.PathInterpolator
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
@@ -97,7 +101,10 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     idOf = { it.id },
     create = ::createMarker,
     update = ::updateMarker,
-    remove = { it.remove() },
+    remove = { marker ->
+      (marker.tag as? MarkerTag)?.let { tag -> tag.pop?.let { tag.pop = null; it.cancel() } }
+      marker.remove()
+    },
   )
 
   private val polylines = FeatureLayer<PolylineRecord, Polyline>(
@@ -215,7 +222,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val bearing = map.cameraPosition.bearing
     val boxes = markers.entries().mapNotNull { (data, marker) ->
       if (!data.tappable || !marker.isVisible) return@mapNotNull null
-      val (width, height) = (marker.tag as? MarkerTag)?.iconSize ?: defaultMarkerSize()
+      val (width, height) = (marker.tag as? MarkerTag)?.icon?.let { it.width to it.height } ?: defaultMarkerSize()
       val point = projection.toScreenLocation(marker.position)
       HitBox(
         id = data.id,
@@ -351,7 +358,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   fun applyCircles(diff: CircleDiffRecord) = circles.apply(diff.upserts, diff.removes)
 
   private fun createMarker(data: MarkerRecord): Marker {
-    val icon = data.icon?.let { IconLoader.cached(it, density) }
+    val ready = readyLook(data)
     val options = MarkerOptions()
       .position(LatLng(data.latitude, data.longitude))
       .anchor(data.anchorX.toFloat(), data.anchorY.toFloat())
@@ -361,17 +368,19 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       .flat(data.flat)
       .title(data.accessibilityLabel)
       // Hidden until its icon is loaded, so the default red pin never flashes.
-      .visible(data.icon == null || icon != null)
-    icon?.let { options.icon(it.descriptor) }
+      .visible(false)
+    ready?.let { options.icon(it.descriptor) }
 
     val marker = requireMap().addMarker(options)
       ?: error("GoogleMap.addMarker returned null")
-    marker.tag = MarkerTag(data.id).apply { iconSize = icon?.let { it.width to it.height } }
-    if (data.icon != null && icon == null) loadIcon(marker, data.id, data.icon!!)
+    marker.tag = MarkerTag(data.id).apply { icon = ready }
+    if (data.lookKey() == null || ready != null) show(marker, data) else loadLook(marker, data)
     return marker
   }
 
   private fun updateMarker(marker: Marker, previous: MarkerRecord, next: MarkerRecord) {
+    // A change mid-animation lands on the marker at rest, not on an animation frame.
+    endPop(marker, next)
     if (previous.latitude != next.latitude || previous.longitude != next.longitude) {
       marker.position = LatLng(next.latitude, next.longitude)
     }
@@ -384,44 +393,105 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     if (previous.flat != next.flat) marker.isFlat = next.flat
     if (previous.accessibilityLabel != next.accessibilityLabel) marker.title = next.accessibilityLabel
 
-    val previousKey = previous.icon?.let(IconLoader::key)
-    val nextIcon = next.icon
-    if (previousKey != nextIcon?.let(IconLoader::key)) {
-      if (nextIcon == null) {
-        marker.setIcon(null)
-        (marker.tag as? MarkerTag)?.iconSize = null
-        marker.isVisible = true
-      } else {
-        val cached = IconLoader.cached(nextIcon, density)
-        if (cached != null) {
-          marker.setIcon(cached.descriptor)
-          (marker.tag as? MarkerTag)?.iconSize = cached.width to cached.height
-          // It may still be hidden, waiting for an icon that never came: the load sees it's out of
-          // date and leaves the marker alone.
-          marker.isVisible = true
-        } else {
-          // Keep showing the previous icon until the new one is ready.
-          loadIcon(marker, next.id, nextIcon)
-        }
-      }
+    if (previous.lookKey() == next.lookKey()) return
+    val tag = marker.tag as MarkerTag
+    if (next.lookKey() == null) {
+      marker.setIcon(null)
+      tag.icon = null
+      show(marker, next)
+      return
+    }
+    val ready = readyLook(next)
+    if (ready != null) {
+      marker.setIcon(ready.descriptor)
+      tag.icon = ready
+      // It may still be hidden, waiting for an icon that never came: the load sees it's out of
+      // date and leaves the marker alone.
+      show(marker, next)
+    } else {
+      // Keep showing the previous icon until the new one is ready.
+      loadLook(marker, next)
     }
   }
 
-  private fun loadIcon(marker: Marker, id: String, icon: IconRecord) {
+  /** The marker's iconView or icon, if it can be shown at once: cached, or a view whose images are. */
+  private fun readyLook(data: MarkerRecord): IconLoader.Icon? {
+    val key = data.lookKey() ?: return null
+    if (data.iconView.isEmpty()) return data.icon?.let { IconLoader.cached(it, density) }
+    return IconLoader.readyView(context, data.iconView, key, density)
+  }
+
+  private fun loadLook(marker: Marker, data: MarkerRecord) {
+    val key = data.lookKey() ?: return
+    val id = data.id
     // In the view's scope: dropping the view stops waiting at once, so a slow download can't keep
     // it in memory. The load itself goes on for any other map that wants the same icon.
     viewScope.launch {
-      val loaded = IconLoader.load(context, icon, density)
-      // The marker may have been removed, or given another icon, while this one loaded.
+      val loaded = if (data.iconView.isNotEmpty()) {
+        IconLoader.loadView(context, data.iconView, key, density)
+      } else {
+        data.icon?.let { IconLoader.load(context, it, density) }
+      }
+      // The marker may have been removed, or given another look, while this one loaded.
       if (markers.handle(id) !== marker) return@launch
-      if (markers.data(id)?.icon?.let(IconLoader::key) != IconLoader.key(icon)) return@launch
-      // An icon that can't be loaded leaves the marker as it was: hidden if it is new (never the
-      // default pin), on its previous icon if it had one.
+      val current = markers.data(id) ?: return@launch
+      if (current.lookKey() != key) return@launch
+      // A look that can't be loaded leaves the marker as it was: hidden if it is new (never the
+      // default pin), on its previous look if it had one.
       if (loaded == null) return@launch
       marker.setIcon(loaded.descriptor)
-      (marker.tag as? MarkerTag)?.iconSize = loaded.width to loaded.height
-      marker.isVisible = true
+      (marker.tag as MarkerTag).icon = loaded
+      show(marker, current)
     }
+  }
+
+  /** Shows the marker, and plays its appear animation if this is its first time on the map. */
+  private fun show(marker: Marker, data: MarkerRecord) {
+    val tag = marker.tag as MarkerTag
+    val appearing = !tag.shown
+    tag.shown = true
+    marker.isVisible = true
+    // With animations off in the system settings, the animator jumps straight to its end.
+    if (appearing && data.appearAnimation == AppearAnimation.POP && tag.icon != null) pop(marker, data)
+  }
+
+  /**
+   * The `pop` appear animation, without the scale: a classic marker can't scale, and a new bitmap
+   * every frame shows as flicker (the SDK draws nothing until each one is uploaded). So it fades
+   * in while its anchor moves from its centre to its own anchor, which carries it from centred on
+   * the coordinate to rest. Both are cheap marker properties; the icon is never swapped.
+   */
+  private fun pop(marker: Marker, data: MarkerRecord) {
+    val tag = marker.tag as MarkerTag
+    val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+      duration = POP_DURATION_MS
+      interpolator = PathInterpolator(0f, 0f, 0.58f, 1f) // CSS ease-out, as on iOS and web
+    }
+    animator.addUpdateListener {
+      val t = it.animatedValue as Float
+      marker.setAnchor((0.5 + (data.anchorX - 0.5) * t).toFloat(), (0.5 + (data.anchorY - 0.5) * t).toFloat())
+      marker.alpha = (data.opacity * t).toFloat()
+    }
+    animator.addListener(object : AnimatorListenerAdapter() {
+      override fun onAnimationEnd(animation: Animator) {
+        if (tag.pop !== animation) return
+        markers.data(tag.id)?.let { endPop(marker, it) }
+      }
+    })
+    tag.pop = animator
+    // Hidden until the first frame, which comes a vsync later.
+    marker.alpha = 0f
+    animator.start()
+  }
+
+  /** Puts a popping marker back at rest: its anchor and opacity. */
+  private fun endPop(marker: Marker, data: MarkerRecord) {
+    val tag = marker.tag as MarkerTag
+    val animator = tag.pop ?: return
+    tag.pop = null
+    animator.cancel()
+    marker.setAnchor(data.anchorX.toFloat(), data.anchorY.toFloat())
+    marker.alpha = data.opacity.toFloat()
   }
 
   private fun polylineOptions(data: PolylineRecord) = PolylineOptions()
@@ -575,10 +645,18 @@ private suspend fun View.awaitLaidOut() {
   }
 }
 
-/** Kept on each SDK marker: its id, and the pixel size of the icon it shows (null: the default pin). */
+/** Kept on each SDK marker: its id and what it shows. */
 private class MarkerTag(val id: String) {
-  var iconSize: Pair<Int, Int>? = null
+  /** The loaded icon or iconView, whose size hit testing uses; null for the default pin. */
+  var icon: IconLoader.Icon? = null
+  /** Whether it has been on the map, so the appear animation plays once. */
+  var shown = false
+  /** The running pop animation. */
+  var pop: ValueAnimator? = null
 }
+
+/** The `pop` appear animation's length (MarkerAppearAnimation in types.ts). */
+private const val POP_DURATION_MS = 150L
 
 /** The live map views, so the module can pass on low-memory events. */
 @MainThread

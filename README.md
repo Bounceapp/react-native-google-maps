@@ -196,7 +196,9 @@ What the numbers say, and what they don't:
 
 Full tables (ready time, mount cost, 300-marker iOS rows), method and caveats are in
 [docs/DESIGN.md](docs/DESIGN.md#benchmark). To reproduce, see [AGENTS.md](AGENTS.md#commands);
-`npm run e2e:bench:android` and `npm run e2e:bench:ios` drive the runs and print the tables.
+`pnpm e2e:bench:android` and `pnpm e2e:bench:ios` drive the runs and print the tables.
+The scripts currently reject the library name the app uses for react-native-google-maps; see the
+bench note in AGENTS.md.
 
 ## How it stays fast
 
@@ -275,6 +277,7 @@ those today, react-native-maps is the better choice.
 |---|---|
 | `<MapView provider={PROVIDER_GOOGLE}>` | `<GoogleMap>` (always Google) |
 | `<Marker coordinate image anchor zIndex />` children | `markers={[{ id, coordinate, icon, anchor, zIndex }]}` |
+| `<Marker>` with view children (a label, a badge) | `iconView`: a plain `view` / `text` / `image` tree the library draws natively |
 | `<Polyline strokeColor strokeWidth lineDashPattern />` | `polylines={[{ id, coordinates, color, width, dashPattern }]}` |
 | `<Polygon>`, `<Circle>` children | `polygons`, `circles` props |
 | `initialRegion` (deltas) | `initialCamera` (`center`, `zoom`) |
@@ -308,6 +311,9 @@ those today, react-native-maps is the better choice.
 | Marker `rotation` | ✅ | ✅ | ✅ |
 | Marker `collisionBehavior` | – | – | ✅ (classic native markers always show and never hide map labels) |
 | Marker `flat` | ✅ | ✅ | – |
+| Marker `iconView` | drawn once into a bitmap with a `Canvas` | drawn once into an image with Core Graphics | DOM elements (flexbox) |
+| Marker `iconView` shadow | the iOS shadow props, drawn the same way (not an elevation) | ✅ | `box-shadow` |
+| `appearAnimation: 'pop'` | fades and moves in, no scale (a new bitmap per frame flickers) | grows, fades and moves in through a live `iconView` for 150 ms | grows, fades and moves in (Web Animations API) |
 | Polyline `dashPattern` | ✅ | ✅ (dash lengths are converted to metres at the current zoom and redone when it changes) | first dash/gap pair only |
 | Polygon holes | either winding | either winding | either winding (react-native-google-maps reverses holes that wind like the outline) |
 
@@ -316,30 +322,40 @@ Polylines, polygons and circles are not tappable on any platform: a tap on one i
 
 ## Development
 
+Node is pinned in `.tool-versions` (`mise install`) and pnpm in `package.json` (`corepack
+enable`). One `pnpm install` at the root sets up the library, `example/` and `bench/` (one
+workspace, one `pnpm-lock.yaml`) and switches on the git hooks.
+
 ```sh
-npm install && npm install --prefix example
+pnpm install
 cp example/.env.example example/.env   # fill in dev keys; never put keys in .env.example
 
-npm run typecheck && npm run lint && npm test   # JS
-npm run test:ios                                # Swift (SwiftPM, no simulator)
-npm run test:android                            # Kotlin (needs example/android, see AGENTS.md)
+pnpm typecheck && pnpm lint && pnpm test   # JS (lint is oxlint plus the oxfmt format check; pnpm lint:fix fixes)
+pnpm test:ios                               # Swift (SwiftPM, no simulator)
+pnpm test:android                           # Kotlin (needs example/android, see AGENTS.md)
 
-npm run e2e:web             # Playwright
-npm run e2e:native          # Maestro, against a running simulator/emulator
-npm run e2e:memory:android  # store open/back loop, fails if memory keeps growing
-npm run e2e:bench:android   # bench app vs react-native-maps (release build)
-npm run e2e:bench:ios       # bench app on the simulator, one library per build (release build)
+pnpm e2e:web             # Playwright
+pnpm e2e:native          # Maestro, against a running simulator/emulator
+pnpm e2e:memory:android  # store open/back loop, fails if memory keeps growing
+pnpm e2e:bench:android   # bench app vs react-native-maps (release build)
+pnpm e2e:bench:ios       # bench app on the simulator, one library per build (release build)
 ```
 
 The example app in [`example/`](example/) is a store map with 300 markers that runs the same flow
-as the Bounce search map: tap a pin to focus it, tap again to open the store, go back. The
-[`bench/`](bench/) app is separate and also links react-native-maps for the comparison. After a
+as the Bounce search map: tap a pin to focus it, tap again to open the store, go back. Run it with
+`pnpm example web` (the web build) or `pnpm example ios` / `pnpm example android` (`expo run:*`);
+`pnpm example start` starts Metro for an installed build. The library has native code, so iOS and
+Android need a development build, and Expo Go can't run it.
+
+The [`bench/`](bench/) app is separate and also links react-native-maps for the comparison. After a
 new benchmark run, update the tables in `docs/DESIGN.md` and the numbers in
 `docs/assets/bench-chart.mjs`, then run it to redraw the chart.
 
 CI ([`ci.yml`](.github/workflows/ci.yml)) runs the unit tests on every push and, when the
 repository has the Maps key secrets, the web, iOS and Android E2E suites and the memory test.
 [`bench.yml`](.github/workflows/bench.yml) builds the bench app on every platform and flavour.
+Commits and PR titles follow Conventional Commits; the lefthook `commit-msg` hook (commitlint) and
+CI check them, and a pre-commit hook runs oxlint and oxfmt on the staged `src/` files.
 
 Working on this with an AI agent? Start with [AGENTS.md](AGENTS.md).
 

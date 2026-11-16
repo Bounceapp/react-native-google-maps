@@ -1,0 +1,20 @@
+# Tools are called straight from node_modules/.bin so no package manager has to
+# boot in the commit path.
+
+pre-commit:
+  jobs:
+    - name: oxlint
+      glob: "{src/*,src/**/*}.{ts,tsx,js,jsx,mjs,cjs}"
+      run: node_modules/.bin/oxlint --fix --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+
+    # Same paths as oxlint. oxfmt skips the file types it does not format.
+    - name: oxfmt
+      glob: "{src/*,src/**/*}"
+      run: node_modules/.bin/oxfmt --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+
+commit-msg:
+  jobs:
+    - name: commitlint
+      run: node_modules/.bin/commitlint --edit {1}

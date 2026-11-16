@@ -210,6 +210,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
 
   useEffect(() => {
     map.current?.setOptions(dynamicOptions(props));
+    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- Exactly the props dynamicOptions reads; keep the two in sync.
   }, [
     props.mapStyle,
     props.mapType,
@@ -283,6 +284,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       getCamera: async () => readCamera(await currentMap()),
       getBounds: async () => readBounds(await currentMap())!,
     };
+    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- currentMap only closes over `ready` and refs; props come through `latest`.
   }, []);
 
   return (

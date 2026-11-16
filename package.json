@@ -7,15 +7,17 @@
   "scripts": {
     "build": "node internal/module_scripts/build.js",
     "clean": "node internal/module_scripts/clean.js",
-    "lint": "eslint src/",
+    "lint": "oxlint src && oxfmt --check src",
+    "lint:fix": "oxlint --fix src && oxfmt src",
     "test": "jest",
-    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true; node internal/module_scripts/prepare.js",
+    "example": "pnpm --filter react-native-google-maps-example",
+    "prepare": "lefthook install --reset-hooks-path 2>/dev/null || true; node internal/module_scripts/prepare.js",
     "open:ios": "node internal/module_scripts/open-ios.js",
     "open:android": "node internal/module_scripts/open-android.js",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.config.json",
     "test:android": "cd example/android && ./gradlew :bounceapp-react-native-google-maps:testDebugUnitTest",
     "test:ios": "cd ios && swift test",
-    "e2e:web": "cd example && npx playwright test",
+    "e2e:web": "cd example && pnpm exec playwright test",
     "e2e:native": "cd example/e2e && maestro test -e APP_ID=${APP_ID:-com.usebounce.googlemaps.example} flows/",
     "e2e:memory:android": "example/e2e/memory/measure-android.sh",
     "e2e:bench:android": "python3 bench/e2e/run-android.py",
@@ -34,56 +36,38 @@
   },
   "author": "Bounce Engineering <code@usebounce.com>",
   "license": "MIT",
+  "packageManager": "pnpm@12.18.0",
   "homepage": "https://github.com/Bounceapp/react-native-google-maps#readme",
   "dependencies": {
     "@googlemaps/js-api-loader": "^2.1.3"
   },
   "devDependencies": {
     "@babel/core": "^7.26.0",
-    "@commitlint/cli": "21.2.3",
-    "@commitlint/config-conventional": "21.2.3",
+    "@commitlint/cli": "21.2.4",
+    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/types": "21.2.3",
+    "@react-native/jest-preset": "0.88.1",
     "@testing-library/react-native": "^14.1.0",
-    "@types/google.maps": "^3.58.1",
+    "@types/google.maps": "^3.66.10",
     "@types/jest": "^30.0.0",
-    "@types/react": "~19.2.2",
-    "babel-preset-expo": "~57.0.16",
-    "eslint": "~9.39.4",
-    "eslint-config-universe": "^15.0.3",
-    "expo": "~57.0.30",
-    "expo-modules-core": "^57.0.23",
+    "@types/node": "24.19.2",
+    "@types/react": "~19.3.0",
+    "babel-preset-expo": "~58.0.25",
+    "eslint-plugin-react": "7.37.5",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "expo": "~58.0.24",
+    "expo-modules-core": "^58.1.0",
     "jest": "^30.0.0",
-    "jest-expo": "~57.0.6",
-    "prettier": "^3.0.0",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "react-native": "0.86.3",
-    "react-native-web": "^0.21.2",
-    "react-test-renderer": "^19.2.3",
+    "jest-expo": "~58.0.14",
+    "lefthook": "2.2.2",
+    "oxfmt": "0.78.0",
+    "oxlint": "1.93.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-web": "^0.21.4",
+    "react-test-renderer": "19.3.0",
     "typescript": "~6.0.3"
-  },
-  "jest": {
-    "projects": [
-      {
-        "displayName": "native",
-        "preset": "jest-expo/ios",
-        "roots": [
-          "<rootDir>/src"
-        ],
-        "testPathIgnorePatterns": [
-          "\\.web\\.test\\.tsx?$"
-        ]
-      },
-      {
-        "displayName": "web",
-        "preset": "jest-expo/web",
-        "roots": [
-          "<rootDir>/src"
-        ],
-        "testMatch": [
-          "**/*.web.test.ts?(x)"
-        ]
-      }
-    ]
   },
   "peerDependencies": {
     "expo": "*",

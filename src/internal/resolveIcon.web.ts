@@ -1,5 +1,5 @@
 import type { ImageSourcePropType } from 'react-native';
-// @ts-expect-error untyped internal module; the registry Metro and webpack use for require()d images on web
+// @ts-expect-error untyped internal module; the registry Metro uses for require()d images on web
 import { getAssetByID } from 'react-native-web/dist/modules/AssetRegistry';
 
 import type { WireIcon } from './wire';

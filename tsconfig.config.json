@@ -1,0 +1,13 @@
+{
+  // Type-checks the config files in the repo root. Kept apart from tsconfig.json, which the build
+  // emits from: `rootDir: ./src` there means anything added to its `include` would change build/.
+  // The apps' metro.config.ts are checked by example/tsconfig.json and bench/tsconfig.json.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "types": ["node", "jest"]
+  },
+  "include": ["./commitlint.config.ts", "./jest.config.ts"],
+  "exclude": []
+}

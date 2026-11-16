@@ -33,7 +33,9 @@ export type EdgeInsets = {
  * hides it under a marker with a higher `zIndex`.
  */
 export type CollisionBehavior =
-  'required' | 'requiredAndHidesOptional' | 'optionalAndHidesLowerPriority';
+  | 'required'
+  | 'requiredAndHidesOptional'
+  | 'optionalAndHidesLowerPriority';
 
 /** Fraction of the icon placed on the coordinate. `{ x: 0.5, y: 1 }` (bottom centre) is the default. */
 export type Anchor = { x: number; y: number };

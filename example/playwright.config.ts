@@ -13,7 +13,7 @@ export default defineConfig({
   },
   // Reuses a running `expo start` (or starts one) so the bundle has the .env keys.
   webServer: {
-    command: `npx expo start --web --port ${port}`,
+    command: `pnpm exec expo start --web --port ${port}`,
     url: `http://localhost:${port}`,
     reuseExistingServer: true,
     timeout: 120_000,

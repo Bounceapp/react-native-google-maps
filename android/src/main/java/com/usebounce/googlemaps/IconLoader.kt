@@ -17,6 +17,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.net.URL
 
@@ -87,23 +88,18 @@ internal object IconLoader {
     val cacheKey = iconCacheKey(key, density)
     cache.get(cacheKey)?.let { return it }
     val appContext = context.applicationContext
-    val load = inFlight.getOrPut(cacheKey) {
-      scope.async {
-        try {
-          val images = HashMap<Int, Bitmap>()
-          val loads = nodes.indices.filter { nodes[it].type == ViewNodeType.IMAGE }.map { i ->
-            // An image whose source JS couldn't resolve fails the view, as an unresolvable icon would.
-            val icon = nodes[i].image ?: return@async null
-            i to async { load(appContext, icon, density) }
-          }
-          for ((i, deferred) in loads) images[i] = deferred.await()?.bitmap ?: return@async null
-          draw(appContext, nodes, images, density)?.also { cache.put(cacheKey, it) }
-        } finally {
-          inFlight.remove(cacheKey)
+    return inFlight.load(cacheKey) {
+      coroutineScope {
+        val images = HashMap<Int, Bitmap>()
+        val loads = nodes.indices.filter { nodes[it].type == ViewNodeType.IMAGE }.map { i ->
+          // An image whose source JS couldn't resolve fails the view, as an unresolvable icon would.
+          val icon = nodes[i].image ?: return@coroutineScope null
+          i to async { load(appContext, icon, density) }
         }
+        for ((i, deferred) in loads) images[i] = deferred.await()?.bitmap ?: return@coroutineScope null
+        draw(appContext, nodes, images, density)?.also { cache.put(cacheKey, it) }
       }
     }
-    return load.await()
   }
 
   private fun draw(context: Context, nodes: List<MarkerViewNodeRecord>, images: Map<Int, Bitmap>, density: Float): Icon? = try {

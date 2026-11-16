@@ -17,6 +17,10 @@ const PODFILE_KEY = 'rnGoogleMaps.googleMapsPodVersion';
  * Unset options remove the key, so dropping an option and re-running prebuild restores the default.
  */
 const withGoogleMapsSdk = (config, options = {}) => {
+  // A misspelled or flat option would otherwise keep the default SDKs, and the app would link two.
+  checkKeys('', options, ['android', 'ios']);
+  checkKeys('android.', options.android ?? {}, ['playServicesMapsVersion']);
+  checkKeys('ios.', options.ios ?? {}, ['googleMapsPodVersion']);
   const android = options.android?.playServicesMapsVersion;
   const ios = options.ios?.googleMapsPodVersion;
   validate('android.playServicesMapsVersion', android);
@@ -35,6 +39,15 @@ const withGoogleMapsSdk = (config, options = {}) => {
     return c;
   });
 };
+
+function checkKeys(prefix, object, known) {
+  const unknown = Object.keys(object).filter((key) => !known.includes(key));
+  if (unknown.length > 0) {
+    throw new Error(
+      `@bounceapp/react-native-google-maps: unknown option ${unknown.map((key) => prefix + key).join(', ')}; expected ${known.map((key) => prefix + key).join(', ')}`
+    );
+  }
+}
 
 function validate(name, value) {
   if (value !== undefined && (typeof value !== 'string' || !/^\d+(\.\d+)*$/.test(value))) {

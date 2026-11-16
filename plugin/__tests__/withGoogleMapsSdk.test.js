@@ -57,3 +57,15 @@ it('rejects a value that is not a version', () => {
     )
   ).toThrow('android.playServicesMapsVersion');
 });
+
+it('rejects an option it does not know, so a typo cannot keep the default SDKs', () => {
+  expect(() =>
+    withGoogleMapsSdk({ name: 'app', slug: 'app' }, { playServicesMapsVersion: '19.1.0' })
+  ).toThrow('unknown option playServicesMapsVersion');
+  expect(() =>
+    withGoogleMapsSdk(
+      { name: 'app', slug: 'app' },
+      { android: { playServiceMapsVersion: '19.1.0' } }
+    )
+  ).toThrow('unknown option android.playServiceMapsVersion');
+});

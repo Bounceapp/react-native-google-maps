@@ -219,6 +219,17 @@ describe('toWireViewNodes', () => {
   });
 });
 
+describe('appearAnimation', () => {
+  it('passes fade through', () => {
+    const wire = toWireMarker({
+      id: 'a',
+      coordinate: { latitude: 0, longitude: 0 },
+      appearAnimation: 'fade',
+    });
+    expect(wire.appearAnimation).toBe('fade');
+  });
+});
+
 describe('toWirePolyline', () => {
   it('flattens coordinates and processes the colour', () => {
     expect(

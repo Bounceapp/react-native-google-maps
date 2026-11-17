@@ -21,7 +21,7 @@ _spec = importlib.util.spec_from_file_location("run_android", os.path.join(os.pa
 run_android = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(run_android)
 
-SCENARIOS = ["none-pan", "pan", "none-single", "single", "none-readd", "readd"]
+SCENARIOS = ["none-pan", "pan", "fadein-pan", "none-single", "single", "fadein-single", "none-readd", "readd"]
 
 
 def thread_cpu_ms(device, pid):

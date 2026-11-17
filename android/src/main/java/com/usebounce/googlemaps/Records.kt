@@ -52,6 +52,7 @@ class IconRecord : Record {
 enum class AppearAnimation(val value: String) : Enumerable {
   NONE("none"),
   POP("pop"),
+  FADE("fade"),
 }
 
 enum class DisappearAnimation(val value: String) : Enumerable {

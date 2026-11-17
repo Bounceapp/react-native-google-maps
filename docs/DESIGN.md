@@ -96,7 +96,10 @@ reduce motion on, so the view skips it then, as the other platforms do. Android 
 nothing until each one is uploaded, so the marker flickers. There the pop animates only alpha
 and the anchor (from the centre to rest), which are cheap; it loses the growth. While it plays
 the marker's anchor differs from the record's, so hit testing reads the record's. Web grows,
-fades and moves the content element with the Web Animations API.
+fades and moves the content element with the Web Animations API. `appearAnimation: 'fade'` is the
+same on all three as far as the eye goes: the SDK's own `kGMSMarkerAnimationFadeIn` on iOS (also
+played under reduce motion, so skipped there by the view), the marker's alpha from 0 with a
+`ValueAnimator` on Android, and the content's opacity on web.
 
 `disappearAnimation: 'fade'` fades a removed marker out over 150 ms, with what each platform
 already has for it: iOS animates the `GMSMarkerLayer` opacity with Core Animation (the SDK renders

@@ -363,6 +363,25 @@ describe('WebMarkerLayer iconView', () => {
     );
   });
 
+  it('fades in by opacity only, to the marker opacity, on the first appearance', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([viewMarker({ appearAnimation: 'fade', opacity: 0.8 })], []);
+    layer.apply([viewMarker({ appearAnimation: 'fade', opacity: 0.8, zIndex: 3 })], []);
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate).toHaveBeenCalledWith([{ opacity: 0 }, { opacity: 0.8 }], {
+      duration: 150,
+      easing: 'ease-out',
+    });
+  });
+
+  it('does not fade in with reduced motion', () => {
+    (window as any).matchMedia = (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+    });
+    new WebMarkerLayer(map, jest.fn()).apply([viewMarker({ appearAnimation: 'fade' })], []);
+    expect(animate).not.toHaveBeenCalled();
+  });
+
   it('pops only on the first appearance, and not with reduced motion', () => {
     const layer = new WebMarkerLayer(map, jest.fn());
     layer.apply([viewMarker({ appearAnimation: 'pop' })], []);

@@ -67,7 +67,7 @@ export type WireMarker = {
   icon: WireIcon | null;
   /** Empty when the marker has no iconView. */
   iconView: WireViewNode[];
-  appearAnimation: 'none' | 'pop';
+  appearAnimation: 'none' | 'pop' | 'fade';
   disappearAnimation: 'none' | 'fade';
   anchorX: number;
   anchorY: number;

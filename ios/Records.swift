@@ -44,6 +44,7 @@ struct IconRecord: Record {
 enum AppearAnimation: String, Enumerable {
   case none
   case pop
+  case fade
 }
 
 enum DisappearAnimation: String, Enumerable {

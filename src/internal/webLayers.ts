@@ -90,6 +90,7 @@ export class WebMarkerLayer {
       marker.content.style.transform = transform;
       marker.content.style.opacity = String(data.opacity);
       if (!previous && data.appearAnimation === 'pop') pop(marker.content, transform, data);
+      if (!previous && data.appearAnimation === 'fade') fadeIn(marker.content, data);
     }
   }
 
@@ -162,6 +163,16 @@ function pop(element: HTMLElement, rest: string, data: WireMarker) {
 const POP_DURATION_MS = 150;
 const POP_FROM_SCALE = 0.6;
 
+/** The `fade` appear animation: opacity only, on the content element like the pop. */
+function fadeIn(element: HTMLElement, data: WireMarker) {
+  if (typeof element.animate !== 'function') return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  element.animate([{ opacity: 0 }, { opacity: data.opacity }], {
+    duration: FADE_DURATION_MS,
+    easing: 'ease-out',
+  });
+}
+
 /**
  * The `fade` disappear animation, on the content element like the pop: the browser runs an opacity
  * animation on the compositor. No `will-change`: promoting every marker to its own layer cost more
@@ -170,7 +181,8 @@ const POP_FROM_SCALE = 0.6;
 function fadeOut(element: Node | null | undefined): Animation | null {
   if (!(element instanceof HTMLElement) || typeof element.animate !== 'function') return null;
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
-  return element.animate([{ opacity: element.style.opacity || '1' }, { opacity: 0 }], {
+  // From the opacity shown now, which an appear animation may still be running.
+  return element.animate([{ opacity: getComputedStyle(element).opacity || '1' }, { opacity: 0 }], {
     duration: FADE_DURATION_MS,
     easing: 'ease-in',
     fill: 'forwards',

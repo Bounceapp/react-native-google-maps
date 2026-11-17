@@ -20,9 +20,18 @@ export type BenchLib = 'react-native-google-maps' | 'rn-maps-image' | 'rn-maps-v
  * Fade-out scenarios (react-native-google-maps only), each six cycles with `disappearAnimation: 'fade'`:
  * pan: 50 markers fade out while the camera pans, then come back; single: one marker fades on an
  * idle map; readd: 50 markers are added back 60 ms into their fade. `none-*` runs the same with
- * instant removal, as the baseline.
+ * instant removal, as the baseline. `fadein-*` removes at once and adds back with
+ * `appearAnimation: 'fade'`.
  */
-export type FadeScenario = 'pan' | 'single' | 'readd' | 'none-pan' | 'none-single' | 'none-readd';
+export type FadeScenario =
+  | 'pan'
+  | 'single'
+  | 'readd'
+  | 'none-pan'
+  | 'none-single'
+  | 'none-readd'
+  | 'fadein-pan'
+  | 'fadein-single';
 
 // Android links both libraries. An iOS build links exactly one (see app.config.ts), and importing
 // the other would throw at load time because its native module is missing, so find out which one
@@ -173,7 +182,7 @@ export function BenchmarkScreen({ route, navigation }: Props) {
   };
 
   const runFade = async (scenario: FadeScenario) => {
-    const kind = scenario.replace('none-', '');
+    const kind = scenario.replace(/^(none|fadein)-/, '');
     const pick = (cycle: number, n: number) =>
       new Set(Array.from({ length: n }, (_, j) => stores[(cycle * 37 + j * 3) % stores.length].id));
     const pan = (cycle: number) =>
@@ -204,7 +213,8 @@ export function BenchmarkScreen({ route, navigation }: Props) {
           icon: icon(i, focused),
           anchor: ANCHOR,
           zIndex: focused ? 10 : 0,
-          disappearAnimation: fade && !fade.startsWith('none') ? 'fade' : 'none',
+          disappearAnimation: fade && !fade.startsWith('none') && !fade.startsWith('fadein') ? 'fade' : 'none',
+          appearAnimation: fade?.startsWith('fadein') ? 'fade' : 'none',
         };
         return [marker];
       }),

@@ -343,8 +343,12 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   /// appear animation; the SDK plays it even with reduce motion on, so that is checked here.
   private func show(_ marker: GMSMarker, _ data: MarkerRecord) {
     if marker.map == nil {
-      let pop = data.appearAnimation == .pop && !UIAccessibility.isReduceMotionEnabled
-      marker.appearAnimation = pop ? .pop : .none
+      let animation = UIAccessibility.isReduceMotionEnabled ? AppearAnimation.none : data.appearAnimation
+      switch animation {
+      case .pop: marker.appearAnimation = .pop
+      case .fade: marker.appearAnimation = .fadeIn
+      case .none: marker.appearAnimation = .none
+      }
     }
     marker.map = mapView
   }

@@ -269,6 +269,11 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   fun destroy() {
     if (wiring.dropped) return
     MapRegistry.remove(this)
+    // Appear animations hold their marker until they end; stop them with the map.
+    for ((_, marker) in markers.entries()) {
+      val tag = marker.tag as? MarkerTag ?: continue
+      tag.pop?.let { tag.pop = null; it.cancel() }
+    }
     markers.clear()
     polylines.clear()
     polygons.clear()
@@ -456,8 +461,32 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val appearing = !tag.shown
     tag.shown = true
     marker.isVisible = true
-    // With animations off in the system settings, the animator jumps straight to its end.
-    if (appearing && data.appearAnimation == AppearAnimation.POP && tag.icon != null) pop(marker, data)
+    if (!appearing || tag.icon == null) return
+    when (data.appearAnimation) {
+      // With animations off in the system settings, the animator jumps straight to its end.
+      AppearAnimation.POP -> pop(marker, data)
+      AppearAnimation.FADE -> if (animatorsEnabled()) fadeIn(marker, data)
+      AppearAnimation.NONE -> {}
+    }
+  }
+
+  /** The `fade` appear animation: the marker's alpha from 0, kept in [MarkerTag.pop] like the pop. */
+  private fun fadeIn(marker: Marker, data: MarkerRecord) {
+    val tag = marker.tag as MarkerTag
+    val animator = ValueAnimator.ofFloat(0f, data.opacity.toFloat()).apply {
+      duration = FADE_DURATION_MS
+      interpolator = PathInterpolator(0f, 0f, 0.58f, 1f) // CSS ease-out, as on web
+    }
+    animator.addUpdateListener { marker.alpha = it.animatedValue as Float }
+    animator.addListener(object : AnimatorListenerAdapter() {
+      override fun onAnimationEnd(animation: Animator) {
+        if (tag.pop !== animation) return
+        markers.data(tag.id)?.let { endPop(marker, it) }
+      }
+    })
+    tag.pop = animator
+    marker.alpha = 0f
+    animator.start()
   }
 
   /**
@@ -699,7 +728,7 @@ private class MarkerTag(val id: String) {
   var icon: IconLoader.Icon? = null
   /** Whether it has been on the map, so the appear animation plays once. */
   var shown = false
-  /** The running pop animation. */
+  /** The running appear animation (pop or fade). */
   var pop: ValueAnimator? = null
   /** The running fade-out animation. */
   var fade: ValueAnimator? = null
@@ -708,7 +737,7 @@ private class MarkerTag(val id: String) {
 /** The `pop` appear animation's length (MarkerAppearAnimation in types.ts). */
 private const val POP_DURATION_MS = 150L
 
-/** The `fade` disappear animation's length (MarkerDisappearAnimation in types.ts). */
+/** The `fade` appear and disappear animations' length (types.ts). */
 private const val FADE_DURATION_MS = 150L
 
 /** The live map views, so the module can pass on low-memory events. */

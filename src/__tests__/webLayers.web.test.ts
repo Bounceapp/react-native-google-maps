@@ -246,8 +246,8 @@ describe('WebMarkerLayer fade-out', () => {
     const layer = new WebMarkerLayer(map, jest.fn());
     layer.apply([wire({ disappearAnimation: 'fade' })], []);
     layer.apply([], ['a']);
-    layer.apply([wire({ disappearAnimation: 'fade' })], []);
     animations[0].finish();
+    layer.apply([wire({ disappearAnimation: 'fade' })], []);
     await settle();
     expect(created[0].map).toBe(map);
   });

@@ -262,7 +262,7 @@ getBounds(): Promise<Bounds>
 
 A marker is `id` and `coordinate`, plus optional `icon` (a `require()`d image or `{ uri }`),
 `iconSize`, `anchor`, `zIndex`, `opacity`, `rotation`, `flat`, `tappable`,
-`accessibilityLabel` and `collisionBehavior` (web). Treat the arrays as immutable and keep unchanged entries referentially
+`accessibilityLabel`, `disappearAnimation` (`fade` on removal, opt-in) and `collisionBehavior` (web). Treat the arrays as immutable and keep unchanged entries referentially
 stable (`useMemo`, or rebuild only the entries that changed); that is what makes updates free.
 
 ### Scope
@@ -314,6 +314,7 @@ those today, react-native-maps is the better choice.
 | Marker `iconView` | drawn once into a bitmap with a `Canvas` | drawn once into an image with Core Graphics | DOM elements (flexbox) |
 | Marker `iconView` shadow | the iOS shadow props, drawn the same way (not an elevation) | ✅ | `box-shadow` |
 | `appearAnimation: 'pop'` | fades and moves in, no scale (a new bitmap per frame flickers) | grows, fades and moves in through a live `iconView` for 150 ms | grows, fades and moves in (Web Animations API) |
+| `disappearAnimation: 'fade'` | marker alpha (`ValueAnimator`), follows the animator duration scale | `GMSMarkerLayer` opacity (Core Animation) | content opacity (Web Animations API) |
 | Polyline `dashPattern` | ✅ | ✅ (dash lengths are converted to metres at the current zoom and redone when it changes) | first dash/gap pair only |
 | Polygon holes | either winding | either winding | either winding (react-native-google-maps reverses holes that wind like the outline) |
 

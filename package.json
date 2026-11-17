@@ -21,6 +21,7 @@
     "e2e:native": "cd example/e2e && maestro test -e APP_ID=${APP_ID:-com.usebounce.googlemaps.example} flows/",
     "e2e:memory:android": "example/e2e/memory/measure-android.sh",
     "e2e:bench:android": "python3 bench/e2e/run-android.py",
+    "e2e:bench:android:fade": "python3 bench/e2e/run-fade-android.py",
     "e2e:bench:ios": "python3 bench/e2e/run-ios.py"
   },
   "keywords": [

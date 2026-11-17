@@ -16,6 +16,14 @@ import { LISBON, makeStores } from './stores';
  */
 export type BenchLib = 'react-native-google-maps' | 'rn-maps-image' | 'rn-maps-view';
 
+/**
+ * Fade-out scenarios (react-native-google-maps only), each six cycles with `disappearAnimation: 'fade'`:
+ * pan: 50 markers fade out while the camera pans, then come back; single: one marker fades on an
+ * idle map; readd: 50 markers are added back 60 ms into their fade. `none-*` runs the same with
+ * instant removal, as the baseline.
+ */
+export type FadeScenario = 'pan' | 'single' | 'readd' | 'none-pan' | 'none-single' | 'none-readd';
+
 // Android links both libraries. An iOS build links exactly one (see app.config.ts), and importing
 // the other would throw at load time because its native module is missing, so find out which one
 // is there and require lazily. Asked of the native side rather than the app config: the config
@@ -69,7 +77,8 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Benchmark'>;
  * with frame timing and memory from dumpsys, e2e/run-ios.py with the simulator's memory.
  */
 export function BenchmarkScreen({ route, navigation }: Props) {
-  const { lib, count, autorun, report = DEFAULT_REPORT } = route.params;
+  const { lib, count, autorun, report = DEFAULT_REPORT, fade } = route.params;
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const [mountedAt] = useState(() => performance.now());
   const started = useRef(false);
   const renderStartedAt = performance.now();
@@ -126,19 +135,8 @@ export function BenchmarkScreen({ route, navigation }: Props) {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-    for (let i = 0; i < FOCUS_STEPS; i++) {
-      const id = stores[(i * 7) % stores.length].id;
-      setFocus((f) => ({ current: id, previous: f.current }));
-      await sleep(300);
-    }
-    setFocus((f) => ({ current: null, previous: f.current }));
-    await sleep(300);
-    for (const zoom of ZOOMS) {
-      // Both libraries animate; waiting a fixed time keeps the two runs the same length.
-      if (lib === 'react-native-google-maps') rnGmaps.current?.animateCamera({ zoom }, { duration: 500 });
-      else rnMaps.current?.animateCamera({ zoom }, { duration: 500 });
-      await sleep(700);
-    }
+    if (fade) await runFade(fade);
+    else await runFocusAndZoom();
     frames.active = false;
     const commits = updateCommits.current;
     const final: Metrics = {
@@ -158,22 +156,59 @@ export function BenchmarkScreen({ route, navigation }: Props) {
     }
   };
 
+  const runFocusAndZoom = async () => {
+    for (let i = 0; i < FOCUS_STEPS; i++) {
+      const id = stores[(i * 7) % stores.length].id;
+      setFocus((f) => ({ current: id, previous: f.current }));
+      await sleep(300);
+    }
+    setFocus((f) => ({ current: null, previous: f.current }));
+    await sleep(300);
+    for (const zoom of ZOOMS) {
+      // Both libraries animate; waiting a fixed time keeps the two runs the same length.
+      if (lib === 'react-native-google-maps') rnGmaps.current?.animateCamera({ zoom }, { duration: 500 });
+      else rnMaps.current?.animateCamera({ zoom }, { duration: 500 });
+      await sleep(700);
+    }
+  };
+
+  const runFade = async (scenario: FadeScenario) => {
+    const kind = scenario.replace('none-', '');
+    const pick = (cycle: number, n: number) =>
+      new Set(Array.from({ length: n }, (_, j) => stores[(cycle * 37 + j * 3) % stores.length].id));
+    const pan = (cycle: number) =>
+      rnGmaps.current?.animateCamera(
+        { center: { latitude: LISBON.latitude, longitude: LISBON.longitude + (cycle % 2 ? -0.02 : 0.02) } },
+        { duration: 1000 }
+      );
+    for (let cycle = 0; cycle < 6; cycle++) {
+      if (kind !== 'single') pan(cycle);
+      setHidden(pick(cycle, kind === 'single' ? 1 : 50));
+      await sleep(kind === 'readd' ? 60 : kind === 'single' ? 400 : 700);
+      setHidden(new Set());
+      await sleep(kind === 'readd' ? 1140 : kind === 'single' ? 300 : 500);
+    }
+  };
+
   const icon = (index: number, focused: boolean) =>
     focused ? PINS.orange : index % 2 ? PINS.green : PINS.blue;
 
   const markers = useMemo<MarkerData[]>(
     () =>
-      stores.map((store, i) => {
+      stores.flatMap((store, i) => {
+        if (hidden.has(store.id)) return [];
         const focused = store.id === focus.current;
-        return {
+        const marker: MarkerData = {
           id: store.id,
           coordinate: store.coordinate,
           icon: icon(i, focused),
           anchor: ANCHOR,
           zIndex: focused ? 10 : 0,
+          disappearAnimation: fade && !fade.startsWith('none') ? 'fade' : 'none',
         };
+        return [marker];
       }),
-    [stores, focus]
+    [stores, focus, hidden, fade]
   );
 
   return (

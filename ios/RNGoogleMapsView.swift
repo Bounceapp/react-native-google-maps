@@ -41,7 +41,9 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     idOf: { $0.id },
     create: { [unowned self] in createMarker($0) },
     update: { [unowned self] in updateMarker($0, previous: $1, next: $2) },
-    remove: { $0.map = nil }
+    remove: { $0.map = nil },
+    leave: { [unowned self] in fadeOut($0, $1, done: $2) },
+    stay: { [unowned self] in stopFade($0, $1) }
   )
 
   private lazy var polylines = FeatureLayer<PolylineRecord, GMSPolyline>(
@@ -151,6 +153,7 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     pendingAnimations.removeAll()
     pending.forEach { $0.settle { $0.reject(MapUnmountedException()) } }
     mapView?.layer.removeAllAnimations()
+    markers.finishLeaving()
   }
 
   // MARK: - Props
@@ -375,6 +378,33 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       else { return }
       endPop(marker, data)
     }
+  }
+
+  /// The `fade` disappear animation: Core Animation on the marker's GMSMarkerLayer opacity, which
+  /// the SDK renders itself. Taps pass through the marker while it fades.
+  private func fadeOut(_ marker: GMSMarker, _ data: MarkerRecord, done: @escaping () -> Void) -> Bool {
+    guard data.disappearAnimation == .fade, marker.map != nil, !UIAccessibility.isReduceMotionEnabled
+    else { return false }
+    if marker.iconView != nil { endPop(marker, data) }
+    marker.isTappable = false
+    CATransaction.begin()
+    CATransaction.setCompletionBlock(done)
+    let animation = CABasicAnimation(keyPath: kGMSMarkerLayerOpacity)
+    animation.fromValue = marker.opacity
+    animation.toValue = 0
+    animation.duration = fadeDuration
+    animation.timingFunction = CAMediaTimingFunction(name: .easeIn)
+    marker.layer.add(animation, forKey: fadeAnimationKey)
+    marker.layer.opacity = 0
+    CATransaction.commit()
+    return true
+  }
+
+  /// Stops a fade-out (the marker was added back, or the map is going) at the marker's opacity.
+  private func stopFade(_ marker: GMSMarker, _ data: MarkerRecord) {
+    marker.layer.removeAnimation(forKey: fadeAnimationKey)
+    marker.opacity = Float(data.opacity)
+    marker.isTappable = data.tappable
   }
 
   private func endPop(_ marker: GMSMarker, _ data: MarkerRecord) {
@@ -609,6 +639,9 @@ private let defaultMarkerSize = CGSize(width: 26, height: 40)
 /// The `pop` appear animation: from this scale, over this many seconds (MarkerAppearAnimation in types.ts).
 private let popFromScale = 0.6
 private let popDuration = 0.15
+/// The `fade` disappear animation's length (MarkerDisappearAnimation in types.ts).
+private let fadeDuration = 0.15
+private let fadeAnimationKey = "rngooglemaps.fade"
 
 /// Remembers where the last touch began without taking part in gesture recognition.
 final class TouchRecorder: UIGestureRecognizer, UIGestureRecognizerDelegate {

@@ -19,6 +19,11 @@ export class WebMarkerLayer {
     string,
     { marker: google.maps.marker.AdvancedMarkerElement; data: WireMarker }
   >();
+  /** Markers fading out: off `markers` (so they take no presses), back in if their id is re-added. */
+  private fading = new Map<
+    string,
+    { marker: google.maps.marker.AdvancedMarkerElement; data: WireMarker; animation: Animation }
+  >();
 
   constructor(
     private readonly map: google.maps.Map,
@@ -28,7 +33,7 @@ export class WebMarkerLayer {
   apply(upserts: WireMarker[], removes: string[]) {
     for (const id of removes) this.remove(id);
     for (const data of upserts) {
-      const existing = this.markers.get(data.id);
+      const existing = this.markers.get(data.id) ?? this.stopFade(data.id);
       if (existing) {
         this.update(existing.marker, data, existing.data);
         existing.data = data;
@@ -38,15 +43,18 @@ export class WebMarkerLayer {
     }
   }
 
+  /** Removes every marker at once, fading ones included (the map is going). */
   clear() {
-    for (const id of [...this.markers.keys()]) this.remove(id);
+    for (const id of [...this.fading.keys()]) this.stopFade(id)!.marker.map = null;
+    for (const { marker } of this.markers.values()) marker.map = null;
+    this.markers.clear();
   }
 
   private create(data: WireMarker) {
     const marker = new google.maps.marker.AdvancedMarkerElement({ map: this.map });
     marker.addEventListener('gmp-click', () => {
       const current = this.markers.get(data.id)?.data;
-      if (current?.tappable !== false) this.onPress(data.id);
+      if (current?.tappable) this.onPress(data.id);
     });
     this.update(marker, data, undefined);
     return marker;
@@ -88,8 +96,36 @@ export class WebMarkerLayer {
   private remove(id: string) {
     const entry = this.markers.get(id);
     if (!entry) return;
-    entry.marker.map = null;
     this.markers.delete(id);
+    const animation =
+      entry.data.disappearAnimation === 'fade' ? fadeOut(entry.marker.content) : null;
+    if (!animation) {
+      entry.marker.map = null;
+      return;
+    }
+    entry.marker.gmpClickable = false;
+    this.fading.set(id, { ...entry, animation });
+    animation.finished.then(
+      () => {
+        if (this.fading.get(id)?.animation !== animation) return;
+        this.fading.delete(id);
+        entry.marker.map = null;
+      },
+      // Cancelled: the marker was added back or cleared.
+      () => {}
+    );
+  }
+
+  /** Stops a fade-out and hands the marker back, as it was before the fade. */
+  private stopFade(id: string) {
+    const entry = this.fading.get(id);
+    if (!entry) return undefined;
+    this.fading.delete(id);
+    entry.animation.cancel();
+    entry.marker.gmpClickable = entry.data.tappable;
+    const back = { marker: entry.marker, data: entry.data };
+    this.markers.set(id, back);
+    return back;
   }
 }
 
@@ -125,6 +161,23 @@ function pop(element: HTMLElement, rest: string, data: WireMarker) {
 
 const POP_DURATION_MS = 150;
 const POP_FROM_SCALE = 0.6;
+
+/**
+ * The `fade` disappear animation, on the content element like the pop: the browser runs an opacity
+ * animation on the compositor. No `will-change`: promoting every marker to its own layer cost more
+ * than it saved when measured (docs/DESIGN.md).
+ */
+function fadeOut(element: Node | null | undefined): Animation | null {
+  if (!(element instanceof HTMLElement) || typeof element.animate !== 'function') return null;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
+  return element.animate([{ opacity: element.style.opacity || '1' }, { opacity: 0 }], {
+    duration: FADE_DURATION_MS,
+    easing: 'ease-in',
+    fill: 'forwards',
+  });
+}
+
+const FADE_DURATION_MS = 150;
 
 type Shape<Options> = {
   setOptions(options: Options): void;

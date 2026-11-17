@@ -116,6 +116,15 @@ export type MarkerViewNode =
  */
 export type MarkerAppearAnimation = 'none' | 'pop';
 
+/**
+ * How a marker leaves the map when it is removed. `fade`: it fades out (150 ms, ease-in) and is
+ * then removed. While it fades, taps pass through it, and adding the same `id` back stops the fade
+ * and keeps the marker. Unmounting the map drops fading markers at once. Skipped when the system's
+ * reduce motion setting is on (on Android, when animations are off). Opt-in: on an idle map every
+ * fading frame redraws the whole map, which costs more than an instant removal (docs/DESIGN.md).
+ */
+export type MarkerDisappearAnimation = 'none' | 'fade';
+
 export type MarkerData = {
   id: string;
   coordinate: LatLng;
@@ -139,6 +148,8 @@ export type MarkerData = {
   iconView?: MarkerViewNode;
   /** Defaults to `none`. Plays once, when the marker first shows. See {@link MarkerAppearAnimation}. */
   appearAnimation?: MarkerAppearAnimation;
+  /** Defaults to `none`. Plays when the marker is removed. See {@link MarkerDisappearAnimation}. */
+  disappearAnimation?: MarkerDisappearAnimation;
   anchor?: Anchor;
   zIndex?: number;
   /** 0..1 */

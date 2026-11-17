@@ -95,6 +95,22 @@ nothing until each one is uploaded, so the marker flickers. There the pop animat
 and the anchor (from the centre to rest), which are cheap; it loses the growth. On both, the
 marker's anchor differs from the record's while it plays, so hit testing reads the record's.
 
+`disappearAnimation: 'fade'` fades a removed marker out over 150 ms, with what each platform
+already has for it: iOS animates the `GMSMarkerLayer` opacity with Core Animation (the SDK renders
+it), Android runs a `ValueAnimator` on the marker's alpha like the pop (an `ObjectAnimator` would
+find no `setAlpha` once R8 has renamed it, and never fade), and web animates the content element's
+opacity with the Web Animations API (no `will-change`: promoting every marker to a layer measured
+worse). The lifecycle lives in `FeatureLayer` (unit tested on both platforms): a fading marker
+leaves the layer at once, so hit tests, late icon loads and presses skip it; adding its `id` back
+stops the fade and keeps the marker; unmounting removes fading markers at once.
+
+It is opt-in, and `none` stays the default, because a fade is not free on an idle map: every
+frame of it redraws the whole map (about nine extra map frames per fade on an Android emulator),
+where an instant removal redraws once. During a pan, when the map redraws every frame anyway, 50
+markers fading at once measured within noise of an instant removal on all three platforms. Those
+numbers come from an Android emulator, the iOS simulator and CPU-throttled desktop Chrome only;
+run `pnpm e2e:bench:android:fade` on a real low-end phone before turning it on in an app.
+
 ### Why diffs go through a view function, not props
 
 The diff is sent with an imperative `applyMarkers(diff)` call rather than as a prop. Props would

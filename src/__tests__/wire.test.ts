@@ -56,6 +56,7 @@ describe('toWireMarker', () => {
       icon: null,
       iconView: [],
       appearAnimation: 'none',
+      disappearAnimation: 'none',
       anchorX: 0.5,
       anchorY: 1,
       zIndex: 0,
@@ -208,10 +209,12 @@ describe('toWireViewNodes', () => {
       icon: 7,
       iconView: { type: 'text', text: 'x' },
       appearAnimation: 'pop',
+      disappearAnimation: 'fade',
     });
     expect(wire.icon).toBeNull();
     expect(wire.iconView).toHaveLength(1);
     expect(wire.appearAnimation).toBe('pop');
+    expect(wire.disappearAnimation).toBe('fade');
     expect(resolveAssetSource).not.toHaveBeenCalled();
   });
 });

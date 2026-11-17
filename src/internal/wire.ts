@@ -68,6 +68,7 @@ export type WireMarker = {
   /** Empty when the marker has no iconView. */
   iconView: WireViewNode[];
   appearAnimation: 'none' | 'pop';
+  disappearAnimation: 'none' | 'fade';
   anchorX: number;
   anchorY: number;
   zIndex: number;
@@ -160,6 +161,7 @@ export function toWireMarker(marker: MarkerData): WireMarker {
     icon: marker.iconView ? null : cachedIcon(marker.icon, marker.iconSize),
     iconView: marker.iconView ? toWireViewNodes(marker.iconView) : [],
     appearAnimation: marker.appearAnimation ?? 'none',
+    disappearAnimation: marker.disappearAnimation ?? 'none',
     anchorX: marker.anchor?.x ?? 0.5,
     anchorY: marker.anchor?.y ?? 1,
     zIndex: marker.zIndex ?? 0,

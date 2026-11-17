@@ -8,8 +8,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Point
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.PathInterpolator
@@ -105,6 +107,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       (marker.tag as? MarkerTag)?.let { tag -> tag.pop?.let { tag.pop = null; it.cancel() } }
       marker.remove()
     },
+    leave = ::fadeOut,
+    stay = ::stopFade,
   )
 
   private val polylines = FeatureLayer<PolylineRecord, Polyline>(
@@ -216,7 +220,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
    * the tappable marker under the finger whose anchor is nearest to it (see [nearestHit]).
    */
   private fun markerAtTouch(map: GoogleMap, sdkChoice: String?): String? {
-    val tappable = { id: String -> markers.data(id)?.tappable != false }
+    // Only markers still in the layer: one fading out is gone as far as taps are concerned.
+    val tappable = { id: String -> markers.data(id)?.tappable == true }
     if (touchX.isNaN()) return tapTarget(hit = null, sdkChoice, tappable)
     val projection = map.projection
     val bearing = map.cameraPosition.bearing
@@ -484,6 +489,49 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     animator.start()
   }
 
+  /**
+   * The `fade` disappear animation, on the marker's own alpha like [pop]. A ValueAnimator, not an
+   * ObjectAnimator: R8 renames `Marker.setAlpha` in release builds, so the reflective "alpha"
+   * property is not found and the marker never fades. Follows the system animator duration scale;
+   * with animations off the marker goes at once.
+   */
+  private fun fadeOut(marker: Marker, data: MarkerRecord, done: () -> Unit): Boolean {
+    if (data.disappearAnimation != DisappearAnimation.FADE || !marker.isVisible || !animatorsEnabled()) return false
+    val tag = marker.tag as MarkerTag
+    endPop(marker, data)
+    val animator = ValueAnimator.ofFloat(marker.alpha, 0f).apply {
+      duration = FADE_DURATION_MS
+      interpolator = PathInterpolator(0.42f, 0f, 1f, 1f) // CSS ease-in, as on iOS and web
+    }
+    animator.addUpdateListener { marker.alpha = it.animatedValue as Float }
+    animator.addListener(object : AnimatorListenerAdapter() {
+      override fun onAnimationEnd(animation: Animator) {
+        if (tag.fade !== animation) return
+        tag.fade = null
+        done()
+      }
+    })
+    tag.fade = animator
+    animator.start()
+    return true
+  }
+
+  /** Stops a fade-out (the marker was added back, or the map is going) at the marker's opacity. */
+  private fun stopFade(marker: Marker, data: MarkerRecord) {
+    val tag = marker.tag as? MarkerTag ?: return
+    val animator = tag.fade ?: return
+    tag.fade = null
+    animator.cancel()
+    marker.alpha = data.opacity.toFloat()
+  }
+
+  private fun animatorsEnabled(): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      ValueAnimator.areAnimatorsEnabled()
+    } else {
+      Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
+    }
+
   /** Puts a popping marker back at rest: its anchor and opacity. */
   private fun endPop(marker: Marker, data: MarkerRecord) {
     val tag = marker.tag as MarkerTag
@@ -653,10 +701,15 @@ private class MarkerTag(val id: String) {
   var shown = false
   /** The running pop animation. */
   var pop: ValueAnimator? = null
+  /** The running fade-out animation. */
+  var fade: ValueAnimator? = null
 }
 
 /** The `pop` appear animation's length (MarkerAppearAnimation in types.ts). */
 private const val POP_DURATION_MS = 150L
+
+/** The `fade` disappear animation's length (MarkerDisappearAnimation in types.ts). */
+private const val FADE_DURATION_MS = 150L
 
 /** The live map views, so the module can pass on low-memory events. */
 @MainThread

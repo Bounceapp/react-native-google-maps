@@ -46,6 +46,11 @@ enum AppearAnimation: String, Enumerable {
   case pop
 }
 
+enum DisappearAnimation: String, Enumerable {
+  case none
+  case fade
+}
+
 enum ViewNodeType: String, Enumerable {
   case view
   case text
@@ -102,6 +107,7 @@ struct MarkerRecord: Record {
   @Field var icon: IconRecord?
   @Field var iconView: [MarkerViewNodeRecord] = []
   @Field var appearAnimation: AppearAnimation = .none
+  @Field var disappearAnimation: DisappearAnimation = .none
   @Field var anchorX: Double = 0.5
   @Field var anchorY: Double = 1
   @Field var zIndex: Double = 0

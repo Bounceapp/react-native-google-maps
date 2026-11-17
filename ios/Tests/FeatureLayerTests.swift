@@ -69,4 +69,82 @@ final class FeatureLayerTests: XCTestCase {
     layer.forEach { item, _ in ids.append(item.id) }
     XCTAssertEqual(ids, ["a", "b", "d"])
   }
+
+  // A layer whose removals animate: `done` is kept per handle until the test ends the animation.
+  private var pending: [ObjectIdentifier: () -> Void] = [:]
+  private var stayed: [Int] = []
+  private lazy var animated = FeatureLayer<Item, Handle>(
+    idOf: { $0.id },
+    create: { [unowned self] in let h = Handle($0); created.append(h); return h },
+    update: { [unowned self] handle, previous, next in handle.item = next; updates.append((previous.value, next.value)) },
+    remove: { $0.removed = true },
+    leave: { [unowned self] handle, data, done in
+      guard data.value >= 0 else { return false }
+      pending[ObjectIdentifier(handle)] = done
+      return true
+    },
+    stay: { [unowned self] handle, data in pending[ObjectIdentifier(handle)] = nil; stayed.append(data.value) }
+  )
+
+  private func done(_ handle: Handle) -> () -> Void { pending[ObjectIdentifier(handle)]! }
+
+  func testAnimatedRemovalKeepsTheObjectUntilDoneButHidesIt() {
+    animated.apply(upserts: [Item(id: "a", value: 1)], removes: [])
+    let handle = animated.handle("a")!
+    animated.apply(upserts: [], removes: ["a"])
+    XCTAssertFalse(handle.removed)
+    XCTAssertNil(animated.handle("a"))
+    XCTAssertNil(animated.data("a"))
+    var seen = 0
+    animated.forEach { _, _ in seen += 1 }
+    XCTAssertEqual(seen, 0)
+    done(handle)()
+    XCTAssertTrue(handle.removed)
+  }
+
+  func testLeaveCanDecline() {
+    animated.apply(upserts: [Item(id: "a", value: -1)], removes: [])
+    let handle = animated.handle("a")!
+    animated.apply(upserts: [], removes: ["a"])
+    XCTAssertTrue(handle.removed)
+  }
+
+  func testReAddingMidAnimationKeepsTheSameObject() {
+    animated.apply(upserts: [Item(id: "a", value: 1)], removes: [])
+    let handle = animated.handle("a")!
+    animated.apply(upserts: [], removes: ["a"])
+    let late = done(handle)
+    animated.apply(upserts: [Item(id: "a", value: 2)], removes: [])
+    XCTAssertTrue(animated.handle("a") === handle)
+    XCTAssertEqual(stayed, [1])
+    XCTAssertEqual(created.count, 1)
+    XCTAssertEqual(updates.map(\.1), [2])
+    // The stopped animation's late `done` must not remove the marker that came back.
+    late()
+    XCTAssertFalse(handle.removed)
+  }
+
+  func testDoneFromAnEarlierRemovalCantEndALaterOne() {
+    animated.apply(upserts: [Item(id: "a", value: 1)], removes: [])
+    let handle = animated.handle("a")!
+    animated.apply(upserts: [], removes: ["a"])
+    let first = done(handle)
+    animated.apply(upserts: [Item(id: "a", value: 1)], removes: [])
+    animated.apply(upserts: [], removes: ["a"])
+    first()
+    XCTAssertFalse(handle.removed)
+    done(handle)()
+    XCTAssertTrue(handle.removed)
+  }
+
+  func testFinishLeavingRemovesAnimatingObjectsNow() {
+    animated.apply(upserts: [Item(id: "a", value: 1), Item(id: "b", value: 1)], removes: [])
+    let a = animated.handle("a")!
+    let b = animated.handle("b")!
+    animated.apply(upserts: [], removes: ["a"])
+    animated.finishLeaving()
+    XCTAssertTrue(a.removed)
+    XCTAssertFalse(b.removed)
+    XCTAssertEqual(stayed, [1])
+  }
 }

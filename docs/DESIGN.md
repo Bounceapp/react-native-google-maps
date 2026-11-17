@@ -87,13 +87,16 @@ objects (`view`, `text`, `image`) with a handful of style props:
 - Text uses fonts by their React Native name: `ReactFontManager` on Android (what `<Text>` and
   expo-font use), `UIFont(name:)` on iOS.
 
-`appearAnimation: 'pop'` is the one animation. A classic marker can't scale, so for its 150 ms
-iOS shows the bitmap in a live `iconView` (Google's documented way to animate a marker), in a
-box that holds both the start and the rest, then goes back to the shared bitmap. Android has no
+`appearAnimation: 'pop'` uses what each platform has, so it looks different on each. iOS sets the
+SDK's own `kGMSMarkerAnimationPop` (the marker grows from its anchor, with no fade); it replaced a
+hand-rolled pop that showed the bitmap in a live `iconView` for 150 ms, which cost about 20% more
+CPU during a pan with 200 popping markers in the simulator. The SDK plays its pop even with
+reduce motion on, so the view skips it then, as the other platforms do. Android has no
 `iconView` on classic markers, and a new bitmap per frame was tried and dropped: the SDK draws
 nothing until each one is uploaded, so the marker flickers. There the pop animates only alpha
-and the anchor (from the centre to rest), which are cheap; it loses the growth. On both, the
-marker's anchor differs from the record's while it plays, so hit testing reads the record's.
+and the anchor (from the centre to rest), which are cheap; it loses the growth. While it plays
+the marker's anchor differs from the record's, so hit testing reads the record's. Web grows,
+fades and moves the content element with the Web Animations API.
 
 `disappearAnimation: 'fade'` fades a removed marker out over 150 ms, with what each platform
 already has for it: iOS animates the `GMSMarkerLayer` opacity with Core Animation (the SDK renders

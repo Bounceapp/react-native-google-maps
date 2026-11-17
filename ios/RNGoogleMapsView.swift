@@ -264,8 +264,6 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   /// Sets only what changed: every GMSMarker setter invalidates, and the title ones touch VoiceOver.
   private func updateMarker(_ marker: GMSMarker, previous: MarkerRecord, next: MarkerRecord) {
-    // A change mid-animation lands on the marker at rest, not on the animation's stand-in view.
-    if marker.iconView != nil { endPop(marker, next) }
     if previous.latitude != next.latitude || previous.longitude != next.longitude {
       marker.position = CLLocationCoordinate2D(latitude: next.latitude, longitude: next.longitude)
     }
@@ -341,43 +339,14 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     }
   }
 
-  /// Puts the marker on the map, and plays its appear animation if this is its first time there.
+  /// Puts the marker on the map. A marker landing there for the first time plays the SDK's own
+  /// appear animation; the SDK plays it even with reduce motion on, so that is checked here.
   private func show(_ marker: GMSMarker, _ data: MarkerRecord) {
-    let appearing = marker.map == nil
-    marker.map = mapView
-    guard appearing, data.appearAnimation == .pop, let image = marker.icon, !UIAccessibility.isReduceMotionEnabled
-    else { return }
-    pop(marker, image: image, data)
-  }
-
-  /// The `pop` appear animation. A classic marker can't scale, so for its 150 ms the marker shows a
-  /// live view instead: the image in a box that holds both its start (60%, centred on the anchor)
-  /// and its rest, redrawn every frame. Then it goes back to the static image.
-  private func pop(_ marker: GMSMarker, image: UIImage, _ data: MarkerRecord) {
-    let size = image.size
-    let box = popContainer(
-      width: size.width, height: size.height, anchorX: data.anchorX, anchorY: data.anchorY, scale: popFromScale)
-    let container = UIView(frame: CGRect(x: 0, y: 0, width: box.frame.width, height: box.frame.height))
-    let imageView = UIImageView(image: image)
-    imageView.frame = CGRect(x: -box.frame.x, y: -box.frame.y, width: size.width, height: size.height)
-    container.addSubview(imageView)
-    // Scaled about its centre, then moved so the centre sits on the anchor.
-    imageView.transform = CGAffineTransform(
-      translationX: (data.anchorX - 0.5) * size.width, y: (data.anchorY - 0.5) * size.height
-    ).scaledBy(x: popFromScale, y: popFromScale)
-    imageView.alpha = 0
-    marker.groundAnchor = CGPoint(x: box.anchorX, y: box.anchorY)
-    marker.iconView = container
-    marker.tracksViewChanges = true
-    UIView.animate(withDuration: popDuration, delay: 0, options: [.curveEaseOut]) {
-      imageView.transform = .identity
-      imageView.alpha = 1
-    } completion: { [weak self, weak marker] _ in
-      guard let self, let marker, marker.iconView === container,
-        let id = marker.userData as? String, let data = markers.data(id)
-      else { return }
-      endPop(marker, data)
+    if marker.map == nil {
+      let pop = data.appearAnimation == .pop && !UIAccessibility.isReduceMotionEnabled
+      marker.appearAnimation = pop ? .pop : .none
     }
+    marker.map = mapView
   }
 
   /// The `fade` disappear animation: Core Animation on the marker's GMSMarkerLayer opacity, which
@@ -385,7 +354,6 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   private func fadeOut(_ marker: GMSMarker, _ data: MarkerRecord, done: @escaping () -> Void) -> Bool {
     guard data.disappearAnimation == .fade, marker.map != nil, !UIAccessibility.isReduceMotionEnabled
     else { return false }
-    if marker.iconView != nil { endPop(marker, data) }
     marker.isTappable = false
     CATransaction.begin()
     CATransaction.setCompletionBlock(done)
@@ -407,11 +375,6 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     marker.isTappable = data.tappable
   }
 
-  private func endPop(_ marker: GMSMarker, _ data: MarkerRecord) {
-    marker.iconView = nil
-    marker.tracksViewChanges = false
-    marker.groundAnchor = CGPoint(x: data.anchorX, y: data.anchorY)
-  }
 
   private func createPolyline(_ data: PolylineRecord) -> GMSPolyline {
     let polyline = GMSPolyline()
@@ -551,7 +514,6 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       let anchor = mapView.projection.point(for: marker.position)
       // Flat markers turn with the map, so their rotation is from north, not from the screen's up.
       let rotation = marker.rotation - (marker.isFlat ? mapView.camera.bearing : 0)
-      // The record's anchor: the marker's own is the stand-in view's while it pops in.
       let groundAnchor = CGPoint(x: data.anchorX, y: data.anchorY)
       guard markerContains(point, anchorPoint: anchor, size: size, groundAnchor: groundAnchor, rotation: rotation)
       else { return }
@@ -636,9 +598,6 @@ private let log = Logger(subsystem: "com.usebounce.googlemaps", category: "RNGoo
 /// Size of the SDK's default red pin, used for hit testing markers without an icon.
 private let defaultMarkerSize = CGSize(width: 26, height: 40)
 
-/// The `pop` appear animation: from this scale, over this many seconds (MarkerAppearAnimation in types.ts).
-private let popFromScale = 0.6
-private let popDuration = 0.15
 /// The `fade` disappear animation's length (MarkerDisappearAnimation in types.ts).
 private let fadeDuration = 0.15
 private let fadeAnimationKey = "rngooglemaps.fade"

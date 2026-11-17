@@ -103,7 +103,7 @@ const CAMERA = { center: { latitude: 38.72, longitude: -9.14 }, zoom: 12 };
 /** Lets pending promises and the fake's idle timers run. */
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 
-async function mount(extra: Partial<GoogleMapProps> = {}) {
+async function mount(extra: Partial<GoogleMapProps> = {}, node: object = {}) {
   const ref = createRef<GoogleMapRef>();
   const onCameraIdle = jest.fn();
   const onMapReady = jest.fn();
@@ -117,7 +117,7 @@ async function mount(extra: Partial<GoogleMapProps> = {}) {
         onCameraIdle={onCameraIdle}
         {...extra}
       />,
-      { createNodeMock: () => ({}) }
+      { createNodeMock: () => node }
     );
   });
   await settle();
@@ -125,7 +125,14 @@ async function mount(extra: Partial<GoogleMapProps> = {}) {
   // The map's first idle: projection exists, the component reports ready.
   await act(async () => map.fire('idle'));
   onCameraIdle.mockClear();
-  return { ref, map, onCameraIdle, onMapReady, unmount: () => act(() => renderer.unmount()) };
+  return {
+    ref,
+    map,
+    renderer,
+    onCameraIdle,
+    onMapReady,
+    unmount: () => act(() => renderer.unmount()),
+  };
 }
 
 describe('GoogleMap (web)', () => {
@@ -171,6 +178,52 @@ describe('GoogleMap (web)', () => {
     } finally {
       globalThis.requestAnimationFrame = original;
     }
+  });
+
+  it('fits bounds to the size the container has now, not the one it had while hidden', async () => {
+    // RN-web lays a hidden screen out at 0×0 and may report the real size only after the fit.
+    const container = { clientWidth: 0, clientHeight: 0 };
+    const { ref, map } = await mount({}, container);
+    container.clientWidth = 256;
+    container.clientHeight = 256;
+
+    // 90° of longitude is a quarter of the world: 256 px wide at zoom 2.
+    await act(async () =>
+      ref.current!.fitBounds(
+        [
+          { latitude: 0, longitude: -45 },
+          { latitude: 0, longitude: 45 },
+        ],
+        { animated: false }
+      )
+    );
+    await settle();
+    expect(map.getZoom()).toBeCloseTo(2);
+  });
+
+  it('keeps the last real size when a hidden screen reports a 0×0 layout', async () => {
+    const container = { clientWidth: 256, clientHeight: 256 };
+    const { ref, map, renderer } = await mount({}, container);
+
+    // The screen is hidden: RN-web lays it out at 0×0 and the container has no size either.
+    const [view] = renderer.root.findAll((node) => typeof node.props.onLayout === 'function');
+    await act(async () =>
+      view!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 0 } } })
+    );
+    container.clientWidth = 0;
+    container.clientHeight = 0;
+
+    await act(async () =>
+      ref.current!.fitBounds(
+        [
+          { latitude: 0, longitude: -45 },
+          { latitude: 0, longitude: 45 },
+        ],
+        { animated: false }
+      )
+    );
+    await settle();
+    expect(map.getZoom()).toBeCloseTo(2);
   });
 
   it('tells programmatic moves and gestures apart', async () => {

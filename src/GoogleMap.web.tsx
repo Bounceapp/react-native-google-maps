@@ -55,6 +55,13 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
   const size = useRef({ width: 0, height: 0 });
+  // RN-web reports a 0×0 layout while the map's screen is hidden, and the layout that follows can
+  // land after a fit, so read the container's size when it is needed.
+  const measure = () => {
+    const { clientWidth, clientHeight } = container.current ?? {};
+    if (clientWidth && clientHeight) size.current = { width: clientWidth, height: clientHeight };
+    return size.current;
+  };
   // Read by map listeners and the ref, which outlive the render they were created in.
   const latest = useRef(props);
   useLayoutEffect(() => {
@@ -169,9 +176,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
         if (cancelled) return;
         apiMove.current = false;
         // The container is laid out by now; RN-web's onLayout may still be on its way.
-        const { clientWidth, clientHeight } = container.current ?? {};
-        if (clientWidth && clientHeight)
-          size.current = { width: clientWidth, height: clientHeight };
+        measure();
         ready.resolve();
         syncMarkers();
         syncPolylines();
@@ -268,7 +273,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
             : options?.padding;
         const camera = fitBounds({
           coordinates,
-          size: size.current,
+          size: measure(),
           insets,
           mapPadding: padding,
           sdkAppliesPadding: false,
@@ -292,7 +297,8 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       style={style}
       testID={testID}
       onLayout={(e: LayoutChangeEvent) => {
-        size.current = e.nativeEvent.layout;
+        const { width, height } = e.nativeEvent.layout;
+        if (width && height) size.current = { width, height };
         onLayout?.(e);
       }}>
       <div ref={container} style={{ position: 'absolute', inset: 0 }} />

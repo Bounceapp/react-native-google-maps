@@ -125,7 +125,14 @@ async function mount(extra: Partial<GoogleMapProps> = {}, node: object = {}) {
   // The map's first idle: projection exists, the component reports ready.
   await act(async () => map.fire('idle'));
   onCameraIdle.mockClear();
-  return { ref, map, onCameraIdle, onMapReady, unmount: () => act(() => renderer.unmount()) };
+  return {
+    ref,
+    map,
+    renderer,
+    onCameraIdle,
+    onMapReady,
+    unmount: () => act(() => renderer.unmount()),
+  };
 }
 
 describe('GoogleMap (web)', () => {
@@ -181,6 +188,31 @@ describe('GoogleMap (web)', () => {
     container.clientHeight = 256;
 
     // 90° of longitude is a quarter of the world: 256 px wide at zoom 2.
+    await act(async () =>
+      ref.current!.fitBounds(
+        [
+          { latitude: 0, longitude: -45 },
+          { latitude: 0, longitude: 45 },
+        ],
+        { animated: false }
+      )
+    );
+    await settle();
+    expect(map.getZoom()).toBeCloseTo(2);
+  });
+
+  it('keeps the last real size when a hidden screen reports a 0×0 layout', async () => {
+    const container = { clientWidth: 256, clientHeight: 256 };
+    const { ref, map, renderer } = await mount({}, container);
+
+    // The screen is hidden: RN-web lays it out at 0×0 and the container has no size either.
+    const [view] = renderer.root.findAll((node) => typeof node.props.onLayout === 'function');
+    await act(async () =>
+      view!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 0 } } })
+    );
+    container.clientWidth = 0;
+    container.clientHeight = 0;
+
     await act(async () =>
       ref.current!.fitBounds(
         [

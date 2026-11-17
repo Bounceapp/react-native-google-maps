@@ -297,7 +297,8 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       style={style}
       testID={testID}
       onLayout={(e: LayoutChangeEvent) => {
-        size.current = e.nativeEvent.layout;
+        const { width, height } = e.nativeEvent.layout;
+        if (width && height) size.current = { width, height };
         onLayout?.(e);
       }}>
       <div ref={container} style={{ position: 'absolute', inset: 0 }} />

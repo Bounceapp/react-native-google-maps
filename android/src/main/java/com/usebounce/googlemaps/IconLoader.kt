@@ -62,11 +62,10 @@ internal object IconLoader {
     cache.get(cacheKey)?.let { return it }
     // The shared scope outlives the caller, so it must not hold the caller's (Activity) context.
     val appContext = context.applicationContext
-    Log.i("RNGMDiag", "load $cacheKey joining=${inFlight.containsKey(cacheKey)}")
     val load = inFlight.getOrPut(cacheKey) {
       scope.async {
         try {
-          fetch(appContext, icon, density)?.also { cache.put(cacheKey, it) }.also { Log.i("RNGMDiag", "fetched $cacheKey ok=${it != null}") }
+          fetch(appContext, icon, density)?.also { cache.put(cacheKey, it) }
         } finally {
           inFlight.remove(cacheKey)
         }

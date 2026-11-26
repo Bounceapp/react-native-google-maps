@@ -102,7 +102,6 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     create = ::createMarker,
     update = ::updateMarker,
     remove = { marker ->
-      android.util.Log.i("RNGMDiag", "remove ${(marker.tag as? MarkerTag)?.id} thread=${Thread.currentThread().name}")
       (marker.tag as? MarkerTag)?.let { tag -> tag.pop?.let { tag.pop = null; it.cancel() } }
       marker.remove()
     },
@@ -350,11 +349,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   // region Markers & shapes
 
-  fun applyMarkers(diff: MarkerDiffRecord) {
-    android.util.Log.i("RNGMDiag", "apply start upserts=${diff.upserts.size} first=${diff.upserts.firstOrNull()?.id} removes=${diff.removes.take(10)} thread=${Thread.currentThread().name}")
-    markers.apply(diff.upserts, diff.removes)
-    android.util.Log.i("RNGMDiag", "apply end size=${markers.size} hasWide=${markers.handle("wide") != null}")
-  }
+  fun applyMarkers(diff: MarkerDiffRecord) = markers.apply(diff.upserts, diff.removes)
 
   fun applyPolylines(diff: PolylineDiffRecord) = polylines.apply(diff.upserts, diff.removes)
 
@@ -379,13 +374,11 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val marker = requireMap().addMarker(options)
       ?: error("GoogleMap.addMarker returned null")
     marker.tag = MarkerTag(data.id).apply { icon = ready }
-    android.util.Log.i("RNGMDiag", "create ${data.id} key=${data.lookKey()} ready=${ready != null} thread=${Thread.currentThread().name}")
     if (data.lookKey() == null || ready != null) show(marker, data) else loadLook(marker, data)
     return marker
   }
 
   private fun updateMarker(marker: Marker, previous: MarkerRecord, next: MarkerRecord) {
-    if (previous.lookKey() != next.lookKey()) android.util.Log.i("RNGMDiag", "update ${next.id} ${previous.lookKey()} -> ${next.lookKey()}")
     // A change mid-animation lands on the marker at rest, not on an animation frame.
     endPop(marker, next)
     if (previous.latitude != next.latitude || previous.longitude != next.longitude) {
@@ -441,7 +434,6 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       } else {
         data.icon?.let { IconLoader.load(context, it, density) }
       }
-      android.util.Log.i("RNGMDiag", "loaded $id key=$key ok=${loaded != null} sameHandle=${markers.handle(id) === marker} currentKey=${markers.data(id)?.lookKey()} thread=${Thread.currentThread().name}")
       // The marker may have been removed, or given another look, while this one loaded.
       if (markers.handle(id) !== marker) return@launch
       val current = markers.data(id) ?: return@launch
@@ -461,7 +453,6 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val appearing = !tag.shown
     tag.shown = true
     marker.isVisible = true
-    android.util.Log.i("RNGMDiag", "show ${data.id} visible=${marker.isVisible}")
     // With animations off in the system settings, the animator jumps straight to its end.
     if (appearing && data.appearAnimation == AppearAnimation.POP && tag.icon != null) pop(marker, data)
   }

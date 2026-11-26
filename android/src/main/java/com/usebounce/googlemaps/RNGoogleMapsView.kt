@@ -433,7 +433,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val id = data.id
     // In the view's scope: dropping the view stops waiting at once, so a slow download can't keep
     // it in memory. The load itself goes on for any other map that wants the same icon.
-    viewScope.launch {
+    // Dispatched, not immediate: a fast load can finish without suspending, and its check below
+    // must run after the layer has stored this marker, or it reads the marker as removed.
+    viewScope.launch(Dispatchers.Main) {
       val loaded = if (data.iconView.isNotEmpty()) {
         IconLoader.loadView(context, data.iconView, key, density)
       } else {

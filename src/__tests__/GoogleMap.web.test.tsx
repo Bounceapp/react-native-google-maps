@@ -80,11 +80,38 @@ class FakeMap {
   setOptions() {}
 }
 
+/** Records the markers drawn; only creation matters here. */
+class FakeMarker {
+  static instances: FakeMarker[] = [];
+  constructor() {
+    FakeMarker.instances.push(this);
+  }
+  addEventListener() {}
+}
+
+/** jsdom has no ResizeObserver, and RN-web's onLayout uses one too. `resize()` runs them all. */
+class FakeResizeObserver {
+  static instances: FakeResizeObserver[] = [];
+  constructor(private readonly callback: (entries: unknown[]) => void) {
+    FakeResizeObserver.instances.push(this);
+  }
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  static resize() {
+    FakeResizeObserver.instances.forEach((o) => o.callback([]));
+  }
+}
+
 beforeEach(() => {
   FakeMap.instances = [];
+  FakeMarker.instances = [];
+  FakeResizeObserver.instances = [];
+  (globalThis as any).ResizeObserver = FakeResizeObserver;
   (globalThis as any).google = {
     maps: {
       Map: FakeMap,
+      marker: { AdvancedMarkerElement: FakeMarker },
       ControlPosition: { TOP_LEFT: 1, TOP_RIGHT: 3, LEFT_BOTTOM: 6, RIGHT_BOTTOM: 9 },
       event: {
         addListenerOnce: (map: FakeMap, name: string, fn: Listener) => {
@@ -224,6 +251,19 @@ describe('GoogleMap (web)', () => {
     );
     await settle();
     expect(map.getZoom()).toBeCloseTo(2);
+  });
+
+  it('draws markers added while the container is hidden once it is shown', async () => {
+    // Maps JS lays out markers added to a 0×0 map at its centre until the camera next moves.
+    const container = { clientWidth: 0, clientHeight: 0 };
+    const markers = [{ id: 'a', coordinate: { latitude: 38.7, longitude: -9.1 } }];
+    await mount({ mapId: 'map', markers }, container);
+    expect(FakeMarker.instances).toHaveLength(0);
+
+    container.clientWidth = 256;
+    container.clientHeight = 256;
+    await act(async () => FakeResizeObserver.resize());
+    expect(FakeMarker.instances).toHaveLength(1);
   });
 
   it('tells programmatic moves and gestures apart', async () => {

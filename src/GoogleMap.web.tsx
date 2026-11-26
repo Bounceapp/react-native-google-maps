@@ -86,9 +86,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
 
   const syncMarkers = () => {
     if (!markerLayer.current || !markerDiffer.current) return;
-    // Maps JS lays out a marker added while the container is hidden (display: none) against a 0×0
-    // map, at its centre, until the camera next moves. Hold marker changes until the container is
-    // shown; the resize observer below flushes them.
+    // Maps JS stacks markers added to a hidden map at its centre; wait for the resize observer.
     if (!container.current?.clientWidth) return;
     if (__DEV__ && !latest.current.mapId && latest.current.markers?.length && !warnedNoMapId) {
       warnedNoMapId = true;

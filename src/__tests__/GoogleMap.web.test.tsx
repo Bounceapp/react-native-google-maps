@@ -88,7 +88,7 @@ class FakeMarker {
   addEventListener() {}
 }
 
-/** jsdom has no ResizeObserver; RN-web's onLayout needs one too. */
+/** jsdom has no ResizeObserver. */
 class FakeResizeObserver {
   static instances: FakeResizeObserver[] = [];
   constructor(private readonly callback: (entries: unknown[]) => void) {
@@ -133,18 +133,19 @@ async function mount(extra: Partial<GoogleMapProps> = {}, node: object = {}) {
   const ref = createRef<GoogleMapRef>();
   const onCameraIdle = jest.fn();
   const onMapReady = jest.fn();
+  const element = (more: Partial<GoogleMapProps> = {}) => (
+    <GoogleMap
+      ref={ref}
+      initialCamera={CAMERA}
+      onMapReady={onMapReady}
+      onCameraIdle={onCameraIdle}
+      {...extra}
+      {...more}
+    />
+  );
   let renderer!: ReturnType<typeof create>;
   await act(async () => {
-    renderer = create(
-      <GoogleMap
-        ref={ref}
-        initialCamera={CAMERA}
-        onMapReady={onMapReady}
-        onCameraIdle={onCameraIdle}
-        {...extra}
-      />,
-      { createNodeMock: () => node }
-    );
+    renderer = create(element(), { createNodeMock: () => node });
   });
   await settle();
   const map = FakeMap.instances[0];
@@ -157,6 +158,7 @@ async function mount(extra: Partial<GoogleMapProps> = {}, node: object = {}) {
     renderer,
     onCameraIdle,
     onMapReady,
+    update: (more: Partial<GoogleMapProps>) => act(() => renderer.update(element(more))),
     unmount: () => act(() => renderer.unmount()),
   };
 }
@@ -252,16 +254,40 @@ describe('GoogleMap (web)', () => {
     expect(map.getZoom()).toBeCloseTo(2);
   });
 
-  it('draws markers added while the container is hidden once it is shown', async () => {
-    const container = { clientWidth: 0, clientHeight: 0 };
-    const markers = [{ id: 'a', coordinate: { latitude: 38.7, longitude: -9.1 } }];
-    await mount({ mapId: 'map', markers }, container);
-    expect(FakeMarker.instances).toHaveLength(0);
+  it('draws markers added while the screen is in the background once it is back', async () => {
+    const a = { id: 'a', coordinate: { latitude: 38.7, longitude: -9.1 } };
+    const b = { id: 'b', coordinate: { latitude: 38.8, longitude: -9.2 } };
+    const container = { clientWidth: 256, clientHeight: 256 };
+    const { update } = await mount({ mapId: 'map', markers: [a] }, container);
+    expect(FakeMarker.instances).toHaveLength(1);
+
+    container.clientWidth = 0;
+    container.clientHeight = 0;
+    await act(async () => FakeResizeObserver.resize());
+    await update({ markers: [a, b] });
+    expect(FakeMarker.instances).toHaveLength(1);
 
     container.clientWidth = 256;
     container.clientHeight = 256;
     await act(async () => FakeResizeObserver.resize());
+    expect(FakeMarker.instances).toHaveLength(2);
+  });
+
+  it('waits for the container to have a height before drawing markers', async () => {
+    const container = { clientWidth: 256, clientHeight: 0 };
+    const markers = [{ id: 'a', coordinate: { latitude: 38.7, longitude: -9.1 } }];
+    await mount({ mapId: 'map', markers }, container);
+    expect(FakeMarker.instances).toHaveLength(0);
+
+    container.clientHeight = 256;
+    await act(async () => FakeResizeObserver.resize());
     expect(FakeMarker.instances).toHaveLength(1);
+  });
+
+  it('mounts where ResizeObserver does not exist, as under jsdom', async () => {
+    delete (globalThis as any).ResizeObserver;
+    const { onMapReady } = await mount();
+    expect(onMapReady).toHaveBeenCalledTimes(1);
   });
 
   it('tells programmatic moves and gestures apart', async () => {

@@ -86,6 +86,8 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
 
   const syncMarkers = () => {
     if (!markerLayer.current || !markerDiffer.current) return;
+    // Maps JS stacks markers added to a hidden map at its centre; wait for the resize observer.
+    if (!container.current?.clientWidth || !container.current.clientHeight) return;
     if (__DEV__ && !latest.current.mapId && latest.current.markers?.length && !warnedNoMapId) {
       warnedNoMapId = true;
       console.warn('react-native-google-maps: markers need a mapId on web; none are drawn.');
@@ -115,6 +117,9 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     const listeners: google.maps.MapsEventListener[] = [];
     const p = latest.current;
     ready.reopen();
+    const resizeObserver =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => syncMarkers());
+    resizeObserver?.observe(container.current!);
 
     load(p.apiKey, p.language).then(([{ Map }]) => {
       if (cancelled || !container.current) return;
@@ -189,6 +194,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     return () => {
       cancelled = true;
       ready.close();
+      resizeObserver?.disconnect();
       listeners.forEach((l) => l.remove());
       markerLayer.current?.clear();
       polylineLayer.current?.clear();

@@ -117,7 +117,6 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     const listeners: google.maps.MapsEventListener[] = [];
     const p = latest.current;
     ready.reopen();
-    // Absent under jsdom, where apps' own tests may render the map.
     const resizeObserver =
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => syncMarkers());
     resizeObserver?.observe(container.current!);

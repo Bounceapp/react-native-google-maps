@@ -186,3 +186,39 @@ test('iconView markers render as DOM, take clicks and redraw when their tree cha
   await expect(marker(page, 'Label 5 min walk')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('fading markers stay until the fade ends, let clicks through, and come back when re-added', async ({
+  page,
+}) => {
+  const errors = await openMap(page);
+  await page.getByTestId('fade').click();
+  await page.getByTestId('labels').click();
+  await expect(marker(page, 'Ring')).toBeAttached();
+  // Slow every animation down 10x (the 150 ms fade takes 1.5 s), so the steps below land inside it.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Animation.enable');
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
+
+  // walk → drive redraws the label; drive → none removes both markers, which fade out.
+  await page.getByTestId('labels').click();
+  await page.getByTestId('labels').click();
+  await expect(status(page)).toContainText('markers:300');
+  await expect(marker(page, 'Ring')).toBeAttached();
+  await marker(page, 'Ring').click({ force: true });
+  await expect(status(page)).toContainText('event:press');
+
+  // none → walk adds both ids back mid-fade: they stay, well past the fade's end.
+  await page.getByTestId('labels').click();
+  await expect(status(page)).toContainText('markers:302');
+  await page.waitForTimeout(2000);
+  await expect(marker(page, 'Ring')).toBeAttached();
+  await marker(page, 'Ring').click({ force: true });
+  await expect(status(page)).toContainText('event:marker:ring');
+
+  // Removed and left alone, they go once the fade ends.
+  await page.getByTestId('labels').click();
+  await page.getByTestId('labels').click();
+  await expect(marker(page, 'Ring')).toHaveCount(0, { timeout: 5000 });
+  await expect(marker(page, 'Label 12 min drive')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

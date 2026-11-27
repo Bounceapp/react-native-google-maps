@@ -25,7 +25,7 @@ Pod::Spec.new do |s|
   s.author         = package['author']
   s.homepage       = package['homepage']
   s.platforms      = { :ios => '16.4' }
-  s.source         = { git: package['repository'] }
+  s.source         = { git: package['repository']['url'].delete_prefix('git+') }
   s.static_framework = true
   # Swift 6 language mode: complete data-race checking at compile time. Keep it there.
   s.swift_version  = '6.0'

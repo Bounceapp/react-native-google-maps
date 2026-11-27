@@ -262,7 +262,8 @@ getBounds(): Promise<Bounds>
 
 A marker is `id` and `coordinate`, plus optional `icon` (a `require()`d image or `{ uri }`),
 `iconSize`, `anchor`, `zIndex`, `opacity`, `rotation`, `flat`, `tappable`,
-`accessibilityLabel` and `collisionBehavior` (web). Treat the arrays as immutable and keep unchanged entries referentially
+`accessibilityLabel`, `appearAnimation` (`pop` or `fade`), `disappearAnimation` (`fade` on removal, opt-in)
+and `collisionBehavior` (web). Treat the arrays as immutable and keep unchanged entries referentially
 stable (`useMemo`, or rebuild only the entries that changed); that is what makes updates free.
 
 ### Scope
@@ -313,7 +314,9 @@ those today, react-native-maps is the better choice.
 | Marker `flat` | ✅ | ✅ | – |
 | Marker `iconView` | drawn once into a bitmap with a `Canvas` | drawn once into an image with Core Graphics | DOM elements (flexbox) |
 | Marker `iconView` shadow | the iOS shadow props, drawn the same way (not an elevation) | ✅ | `box-shadow` |
-| `appearAnimation: 'pop'` | fades and moves in, no scale (a new bitmap per frame flickers) | grows, fades and moves in through a live `iconView` for 150 ms | grows, fades and moves in (Web Animations API) |
+| `appearAnimation: 'pop'` | fades and moves in, no scale (a new bitmap per frame flickers) | the SDK's own pop (`kGMSMarkerAnimationPop`): grows from the anchor, no fade | grows, fades and moves in (Web Animations API) |
+| `appearAnimation: 'fade'` | marker alpha (`ValueAnimator`), follows the animator duration scale | `GMSMarkerLayer` opacity (Core Animation) | content opacity (Web Animations API) |
+| `disappearAnimation: 'fade'` | marker alpha (`ValueAnimator`), follows the animator duration scale | `GMSMarkerLayer` opacity (Core Animation) | content opacity (Web Animations API) |
 | Polyline `dashPattern` | ✅ | ✅ (dash lengths are converted to metres at the current zoom and redone when it changes) | first dash/gap pair only |
 | Polygon holes | either winding | either winding | either winding (react-native-google-maps reverses holes that wind like the outline) |
 
@@ -341,8 +344,17 @@ pnpm e2e:bench:android   # bench app vs react-native-maps (release build)
 pnpm e2e:bench:ios       # bench app on the simulator, one library per build (release build)
 ```
 
-The example app in [`example/`](example/) is a store map with 300 markers that runs the same flow
-as the Bounce search map: tap a pin to focus it, tap again to open the store, go back. Run it with
+The example app in [`example/`](example/) has one screen per use case, each a short file in
+[`example/src/screens/`](example/src/screens/) to copy from:
+
+- **Store locator:** 300 image pins; tap one to select it, then its card to open the store.
+- **Pickup point picker:** pins of two kinds; the selected one gets a distance label above it.
+- **Address picker:** a pin fixed over the middle of the map that lifts while the map is dragged,
+  and suggested spots to tap.
+- **User location label:** a "You are here" label that fades out the first time the map is dragged.
+
+Its playground has every feature on one store map with 300 markers, and runs the same flow as the
+Bounce search map: tap a pin to focus it, tap again to open the store, go back. Run the app with
 `pnpm example web` (the web build) or `pnpm example ios` / `pnpm example android` (`expo run:*`);
 `pnpm example start` starts Metro for an installed build. The library has native code, so iOS and
 Android need a development build, and Expo Go can't run it.

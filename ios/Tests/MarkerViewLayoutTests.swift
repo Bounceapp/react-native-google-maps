@@ -53,23 +53,4 @@ final class MarkerViewLayoutTests: XCTestCase {
     let frames = layoutMarkerView([LayoutNode(kind: .view, paddingTop: 2, paddingLeft: 3, borderWidth: 1)], measureText: label)
     XCTAssertEqual(frames, [LayoutFrame(x: 0, y: 0, width: 5, height: 4)])
   }
-
-  func testPopContainerHoldsTheStartBelowABottomAnchoredMarker() {
-    // 100×62 anchored at its bottom centre: at 60% (60×37.2) centred on the anchor it reaches
-    // 18.6 below the marker, so the box grows down and the anchor moves up within it.
-    let pop = popContainer(width: 100, height: 62, anchorX: 0.5, anchorY: 1, scale: 0.6)
-    XCTAssertEqual(pop.frame.x, 0)
-    XCTAssertEqual(pop.frame.y, 0)
-    XCTAssertEqual(pop.frame.width, 100)
-    XCTAssertEqual(pop.frame.height, 80.6, accuracy: 1e-9)
-    XCTAssertEqual(pop.anchorX, 0.5)
-    XCTAssertEqual(pop.anchorY, 62 / 80.6, accuracy: 1e-9)
-  }
-
-  func testPopContainerOfACentredMarkerIsTheMarker() {
-    let pop = popContainer(width: 40, height: 40, anchorX: 0.5, anchorY: 0.5, scale: 0.6)
-    XCTAssertEqual(pop.frame, LayoutFrame(x: 0, y: 0, width: 40, height: 40))
-    XCTAssertEqual(pop.anchorX, 0.5)
-    XCTAssertEqual(pop.anchorY, 0.5)
-  }
 }

@@ -41,7 +41,12 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     idOf: { $0.id },
     create: { [unowned self] in createMarker($0) },
     update: { [unowned self] in updateMarker($0, previous: $1, next: $2) },
-    remove: { $0.map = nil }
+    remove: { $0.map = nil },
+    leave: { [unowned self] in fadeOut($0, $1, done: $2) },
+    stay: { [unowned self] in
+      stopFade($0, $1)
+      catchUpLook($0, $1)
+    }
   )
 
   private lazy var polylines = FeatureLayer<PolylineRecord, GMSPolyline>(
@@ -151,6 +156,7 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     pendingAnimations.removeAll()
     pending.forEach { $0.settle { $0.reject(MapUnmountedException()) } }
     mapView?.layer.removeAllAnimations()
+    markers.finishLeaving()
   }
 
   // MARK: - Props
@@ -261,8 +267,6 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   /// Sets only what changed: every GMSMarker setter invalidates, and the title ones touch VoiceOver.
   private func updateMarker(_ marker: GMSMarker, previous: MarkerRecord, next: MarkerRecord) {
-    // A change mid-animation lands on the marker at rest, not on the animation's stand-in view.
-    if marker.iconView != nil { endPop(marker, next) }
     if previous.latitude != next.latitude || previous.longitude != next.longitude {
       marker.position = CLLocationCoordinate2D(latitude: next.latitude, longitude: next.longitude)
     }
@@ -270,7 +274,11 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       marker.groundAnchor = CGPoint(x: next.anchorX, y: next.anchorY)
     }
     if previous.zIndex != next.zIndex { marker.zIndex = Int32(next.zIndex) }
-    if previous.opacity != next.opacity { marker.opacity = Float(next.opacity) }
+    if previous.opacity != next.opacity {
+      // Lands at once, not when a fade-in still running towards the old opacity ends.
+      marker.layer.removeAnimation(forKey: fadeInAnimationKey)
+      marker.opacity = Float(next.opacity)
+    }
     if previous.rotation != next.rotation { marker.rotation = next.rotation }
     if previous.flat != next.flat { marker.isFlat = next.flat }
     if previous.tappable != next.tappable { marker.isTappable = next.tappable }
@@ -338,49 +346,83 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     }
   }
 
-  /// Puts the marker on the map, and plays its appear animation if this is its first time there.
+  /// Puts the marker on the map. A marker landing there for the first time plays its appear
+  /// animation, unless reduce motion is on (the SDK would play its pop even then).
   private func show(_ marker: GMSMarker, _ data: MarkerRecord) {
-    let appearing = marker.map == nil
+    guard marker.map == nil else { return }
+    let animation = UIAccessibility.isReduceMotionEnabled ? AppearAnimation.none : data.appearAnimation
+    marker.appearAnimation = animation == .pop ? .pop : .none
+    // Transparent before it lands: the SDK draws a new marker before the fade-in below starts.
+    if animation == .fade { marker.layer.opacity = 0 }
     marker.map = mapView
-    guard appearing, data.appearAnimation == .pop, let image = marker.icon, !UIAccessibility.isReduceMotionEnabled
-    else { return }
-    pop(marker, image: image, data)
+    if animation == .fade { fadeIn(marker, data) }
   }
 
-  /// The `pop` appear animation. A classic marker can't scale, so for its 150 ms the marker shows a
-  /// live view instead: the image in a box that holds both its start (60%, centred on the anchor)
-  /// and its rest, redrawn every frame. Then it goes back to the static image.
-  private func pop(_ marker: GMSMarker, image: UIImage, _ data: MarkerRecord) {
-    let size = image.size
-    let box = popContainer(
-      width: size.width, height: size.height, anchorX: data.anchorX, anchorY: data.anchorY, scale: popFromScale)
-    let container = UIView(frame: CGRect(x: 0, y: 0, width: box.frame.width, height: box.frame.height))
-    let imageView = UIImageView(image: image)
-    imageView.frame = CGRect(x: -box.frame.x, y: -box.frame.y, width: size.width, height: size.height)
-    container.addSubview(imageView)
-    // Scaled about its centre, then moved so the centre sits on the anchor.
-    imageView.transform = CGAffineTransform(
-      translationX: (data.anchorX - 0.5) * size.width, y: (data.anchorY - 0.5) * size.height
-    ).scaledBy(x: popFromScale, y: popFromScale)
-    imageView.alpha = 0
-    marker.groundAnchor = CGPoint(x: box.anchorX, y: box.anchorY)
-    marker.iconView = container
-    marker.tracksViewChanges = true
-    UIView.animate(withDuration: popDuration, delay: 0, options: [.curveEaseOut]) {
-      imageView.transform = .identity
-      imageView.alpha = 1
-    } completion: { [weak self, weak marker] _ in
-      guard let self, let marker, marker.iconView === container,
-        let id = marker.userData as? String, let data = markers.data(id)
-      else { return }
-      endPop(marker, data)
+  /// The `fade` appear animation: Core Animation on the marker layer's opacity, like the fade-out,
+  /// which can then take over from wherever this one has got to. The SDK's own fade-in
+  /// (`kGMSMarkerAnimationFadeIn`) can't be used for that: it is drawn over the layer's opacity,
+  /// with no way to read or stop it, so a marker removed while it played finished appearing,
+  /// dropped part of the way, then faded.
+  ///
+  /// The layer's own opacity stays 0 until the animation ends, and the animation stays on the
+  /// layer until then, so no frame before or after it shows the marker at the wrong opacity.
+  private func fadeIn(_ marker: GMSMarker, _ data: MarkerRecord) {
+    let id = data.id
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { [weak self, weak marker] in
+      // Not if a fade-out took over, or the marker went: both remove this animation first.
+      guard let self, let marker, marker.layer.animation(forKey: fadeInAnimationKey) != nil else { return }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      marker.layer.opacity = Float(markers.data(id)?.opacity ?? data.opacity)
+      marker.layer.removeAnimation(forKey: fadeInAnimationKey)
+      CATransaction.commit()
     }
+    let animation = CABasicAnimation(keyPath: kGMSMarkerLayerOpacity)
+    animation.fromValue = 0
+    animation.toValue = data.opacity
+    animation.duration = fadeDuration
+    animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    animation.fillMode = .forwards
+    animation.isRemovedOnCompletion = false
+    marker.layer.add(animation, forKey: fadeInAnimationKey)
+    CATransaction.commit()
   }
 
-  private func endPop(_ marker: GMSMarker, _ data: MarkerRecord) {
-    marker.iconView = nil
-    marker.tracksViewChanges = false
-    marker.groundAnchor = CGPoint(x: data.anchorX, y: data.anchorY)
+  /// The `fade` disappear animation: Core Animation on the marker's GMSMarkerLayer opacity, which
+  /// the SDK renders itself. Taps pass through the marker while it fades.
+  private func fadeOut(_ marker: GMSMarker, _ data: MarkerRecord, done: @escaping () -> Void) -> Bool {
+    guard data.disappearAnimation == .fade, marker.map != nil, !UIAccessibility.isReduceMotionEnabled
+    else { return false }
+    marker.isTappable = false
+    CATransaction.begin()
+    CATransaction.setCompletionBlock(done)
+    let animation = CABasicAnimation(keyPath: kGMSMarkerLayerOpacity)
+    // From the opacity on screen, which a fade-in may still be on its way up to.
+    animation.fromValue = marker.layer.presentation()?.opacity ?? marker.layer.opacity
+    animation.toValue = 0
+    animation.duration = fadeDuration
+    animation.timingFunction = CAMediaTimingFunction(name: .easeIn)
+    marker.layer.removeAnimation(forKey: fadeInAnimationKey)
+    marker.layer.add(animation, forKey: fadeAnimationKey)
+    marker.layer.opacity = 0
+    CATransaction.commit()
+    return true
+  }
+
+  /// Stops a fade-out (the marker was added back, or the map is going) at the marker's opacity.
+  private func stopFade(_ marker: GMSMarker, _ data: MarkerRecord) {
+    marker.layer.removeAnimation(forKey: fadeAnimationKey)
+    marker.opacity = Float(data.opacity)
+    marker.isTappable = data.tappable
+  }
+
+  /// For a marker added back mid-fade. While it was leaving it was out of `markers`, so a look
+  /// that finished loading then was dropped by `loadLook`; it is in the cache now. A look still
+  /// loading needs nothing: its load finds the marker back in the layer.
+  private func catchUpLook(_ marker: GMSMarker, _ data: MarkerRecord) {
+    guard let image = readyLook(data), marker.icon !== image else { return }
+    marker.icon = image
   }
 
   private func createPolyline(_ data: PolylineRecord) -> GMSPolyline {
@@ -521,7 +563,6 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       let anchor = mapView.projection.point(for: marker.position)
       // Flat markers turn with the map, so their rotation is from north, not from the screen's up.
       let rotation = marker.rotation - (marker.isFlat ? mapView.camera.bearing : 0)
-      // The record's anchor: the marker's own is the stand-in view's while it pops in.
       let groundAnchor = CGPoint(x: data.anchorX, y: data.anchorY)
       guard markerContains(point, anchorPoint: anchor, size: size, groundAnchor: groundAnchor, rotation: rotation)
       else { return }
@@ -606,9 +647,10 @@ private let log = Logger(subsystem: "com.usebounce.googlemaps", category: "RNGoo
 /// Size of the SDK's default red pin, used for hit testing markers without an icon.
 private let defaultMarkerSize = CGSize(width: 26, height: 40)
 
-/// The `pop` appear animation: from this scale, over this many seconds (MarkerAppearAnimation in types.ts).
-private let popFromScale = 0.6
-private let popDuration = 0.15
+/// The `fade` appear and disappear animations' length (types.ts).
+private let fadeDuration = 0.15
+private let fadeAnimationKey = "rngooglemaps.fade"
+private let fadeInAnimationKey = "rngooglemaps.fadeIn"
 
 /// Remembers where the last touch began without taking part in gesture recognition.
 final class TouchRecorder: UIGestureRecognizer, UIGestureRecognizerDelegate {

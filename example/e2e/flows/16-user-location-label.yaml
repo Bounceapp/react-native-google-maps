@@ -1,0 +1,37 @@
+appId: ${APP_ID}
+name: "User location label: it goes on the first drag, not on a move the app makes"
+---
+- runFlow:
+    file: ../subflows/open-use-case.yaml
+    env:
+      BUTTON: open-user-location-label
+      READY: ".*status:ready markers:2 label:shown.*"
+- extendedWaitUntil:
+    visible: "You are here(\\. )?"
+    timeout: 10000
+- assertVisible: "Your location(\\. )?"
+# The first drag removes the label, which fades out. The dot stays.
+- swipe:
+    start: "60%,25%"
+    end: "35%,30%"
+- extendedWaitUntil:
+    visible:
+      text: ".*markers:1 label:hidden move:gesture.*"
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible: "You are here(\\. )?"
+    timeout: 5000
+- assertVisible: "Your location(\\. )?"
+- tapOn:
+    id: show-label
+- extendedWaitUntil:
+    visible: "You are here(\\. )?"
+    timeout: 5000
+# A move the app makes keeps the label.
+- tapOn:
+    id: recenter
+- extendedWaitUntil:
+    visible:
+      text: ".*markers:2 label:shown move:api.*"
+    timeout: 10000
+- assertVisible: "You are here(\\. )?"

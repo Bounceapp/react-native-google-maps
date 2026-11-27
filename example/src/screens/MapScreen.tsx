@@ -1,6 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import {
   GoogleMap,
   type CircleData,
@@ -12,14 +12,18 @@ import {
   type PolylineData,
 } from '@bounceapp/react-native-google-maps';
 
-import { lastAnimation } from './lastAnimation';
-import type { RootStackParamList } from './navigation';
-import { AREA, LISBON, makeStores, RADIUS } from './stores';
+import bluePin from '../../assets/pins/blue.png';
+import greenPin from '../../assets/pins/green.png';
+import orangePin from '../../assets/pins/orange.png';
+import { Button } from '../components/Button';
+import { lastAnimation } from '../helpers/lastAnimation';
+import { AREA, LISBON, makeStores, RADIUS } from '../helpers/stores';
+import type { RootStackParamList } from '../navigation';
 
 const PINS = {
-  blue: require('../assets/pins/blue.png'),
-  green: require('../assets/pins/green.png'),
-  orange: require('../assets/pins/orange.png'),
+  blue: bluePin,
+  green: greenPin,
+  orange: orangePin,
 };
 
 const MAP_TYPES: MapType[] = ['normal', 'satellite', 'hybrid', 'terrain'];
@@ -123,6 +127,9 @@ const RING: MarkerViewNode = {
   ],
 };
 
+const POP = { appearAnimation: 'pop', disappearAnimation: 'none' } as const;
+const FADE = { appearAnimation: 'fade', disappearAnimation: 'fade' } as const;
+
 type Props = NativeStackScreenProps<RootStackParamList, 'Map'>;
 
 export function MapScreen({ navigation, route }: Props) {
@@ -143,6 +150,9 @@ export function MapScreen({ navigation, route }: Props) {
   // An extra pin created with an icon that never loads, then switched to a loaded one.
   const [latePin, setLatePin] = useState<'loading' | 'loaded' | null>(null);
   const [label, setLabel] = useState<keyof typeof LABEL_TEXT | null>(null);
+  // Labels and tap pins fade in and out instead of popping in and vanishing.
+  const [fade, setFade] = useState(false);
+  const animations = fade ? FADE : POP;
 
   // An 8 s zoom-out whose outcome and timing land in the status line (and on the home screen,
   // for a flow that leaves mid-animation). `interrupt` runs 500 ms in: E2E drivers wait for the
@@ -192,14 +202,16 @@ export function MapScreen({ navigation, route }: Props) {
             },
           ]
         : []),
-      ...(tapPins ? TAP_PINS : []),
+      ...(tapPins
+        ? TAP_PINS.map((pin) => (fade ? { ...pin, ...animations } : pin))
+        : []),
       ...(label
         ? [
             {
               id: 'label',
               coordinate: { latitude: 38.768, longitude: -9.17 },
               iconView: labelView(LABEL_TEXT[label]),
-              appearAnimation: 'pop' as const,
+              ...animations,
               tappable: false,
               accessibilityLabel: `Label ${LABEL_TEXT[label]}`,
             },
@@ -208,13 +220,13 @@ export function MapScreen({ navigation, route }: Props) {
               coordinate: { latitude: 38.768, longitude: -9.15 },
               iconView: RING,
               anchor: { x: 0.5, y: 0.5 },
-              appearAnimation: 'pop' as const,
+              ...animations,
               accessibilityLabel: 'Ring',
             },
           ]
         : []),
     ],
-    [stores, focusedId, latePin, tapPins, label]
+    [stores, focusedId, latePin, tapPins, label, fade, animations]
   );
 
   const polylines = useMemo<PolylineData[]>(
@@ -386,7 +398,12 @@ export function MapScreen({ navigation, route }: Props) {
             onPress={() => setLabel((v) => (v === null ? 'walk' : v === 'walk' ? 'drive' : null))}
           />
           <Button
-            title="Open focused"
+            title={`Fade: ${fade ? 'on' : 'off'}`}
+            testID="fade"
+            onPress={() => setFade((v) => !v)}
+          />
+          <Button
+            title="Open"
             testID="open-focused"
             onPress={() => navigation.push('Store', { id: focusedId ?? stores[0].id })}
           />
@@ -406,22 +423,6 @@ function shift<T extends { coordinate: { latitude: number; longitude: number } }
   };
 }
 
-export function Button({
-  title,
-  testID,
-  onPress,
-}: {
-  title: string;
-  testID: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={styles.button}>
-      <Text style={styles.buttonText}>{title}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   map: { flex: 1 },
@@ -437,11 +438,4 @@ const styles = StyleSheet.create({
   },
   status: { fontSize: 12, fontFamily: 'monospace' },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  button: {
-    backgroundColor: '#111827',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  buttonText: { color: 'white', fontWeight: '600' },
 });

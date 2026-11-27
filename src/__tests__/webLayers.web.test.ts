@@ -69,6 +69,7 @@ function wire(overrides: Partial<WireMarker> = {}): WireMarker {
     icon: { uri: 'https://x/pin.png', width: 20, height: 30, scale: 1 },
     iconView: [],
     appearAnimation: 'none',
+    disappearAnimation: 'none',
     anchorX: 0.5,
     anchorY: 0.5,
     zIndex: 0,
@@ -164,6 +165,114 @@ describe('WebMarkerLayer (advanced markers)', () => {
   });
 });
 
+describe('WebMarkerLayer fade-out', () => {
+  // A controllable Web Animation: the test settles `finished` the way the browser would.
+  let animations: { keyframes: unknown; options: unknown; cancel: jest.Mock; finish: () => void }[];
+  beforeEach(() => {
+    animations = [];
+    (HTMLElement.prototype as any).animate = function (keyframes: unknown, options: unknown) {
+      let resolve!: () => void;
+      let reject!: (error: unknown) => void;
+      const finished = new Promise<void>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      const animation = {
+        keyframes,
+        options,
+        finished,
+        cancel: jest.fn(() => reject(new DOMException('cancelled', 'AbortError'))),
+        finish: () => resolve(),
+      };
+      animations.push(animation);
+      return animation;
+    };
+  });
+  afterEach(() => {
+    delete (HTMLElement.prototype as any).animate;
+    delete (window as any).matchMedia;
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('removes at once by default, without animating', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire()], []);
+    layer.apply([], ['a']);
+    expect(created[0].map).toBeNull();
+    expect(animations).toHaveLength(0);
+  });
+
+  it('fades the content out and only then takes the marker off the map', async () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire({ disappearAnimation: 'fade' })], []);
+    layer.apply([], ['a']);
+    expect(animations[0].keyframes).toEqual([{ opacity: '1' }, { opacity: 0 }]);
+    expect(animations[0].options).toEqual({ duration: 150, easing: 'ease-in', fill: 'forwards' });
+    expect(created[0].map).toBe(map);
+    animations[0].finish();
+    await settle();
+    expect(created[0].map).toBeNull();
+  });
+
+  it('takes no presses while fading', () => {
+    const onPress = jest.fn();
+    const layer = new WebMarkerLayer(map, onPress);
+    layer.apply([wire({ disappearAnimation: 'fade' })], []);
+    layer.apply([], ['a']);
+    expect(created[0].gmpClickable).toBe(false);
+    created[0].dispatchEvent(new Event('gmp-click'));
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it('re-adding mid-fade stops it and keeps the same marker, as an instant removal would end', async () => {
+    const onPress = jest.fn();
+    const layer = new WebMarkerLayer(map, onPress);
+    layer.apply([wire({ disappearAnimation: 'fade' })], []);
+    const img = created[0].content;
+    layer.apply([], ['a']);
+    layer.apply([wire({ disappearAnimation: 'fade', zIndex: 2 })], []);
+    expect(animations[0].cancel).toHaveBeenCalled();
+    expect(created).toHaveLength(1);
+    expect(created[0].content).toBe(img);
+    expect(created[0].zIndex).toBe(2);
+    expect(created[0].gmpClickable).toBe(true);
+    await settle();
+    expect(created[0].map).toBe(map);
+    created[0].dispatchEvent(new Event('gmp-click'));
+    expect(onPress).toHaveBeenCalledWith('a');
+  });
+
+  it("a finished fade can't remove the marker once it is back", async () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire({ disappearAnimation: 'fade' })], []);
+    layer.apply([], ['a']);
+    animations[0].finish();
+    layer.apply([wire({ disappearAnimation: 'fade' })], []);
+    await settle();
+    expect(created[0].map).toBe(map);
+  });
+
+  it('clear drops fading markers at once', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire({ id: 'a', disappearAnimation: 'fade' }), wire({ id: 'b' })], []);
+    layer.apply([], ['a']);
+    layer.clear();
+    expect(animations[0].cancel).toHaveBeenCalled();
+    expect(created.every((m) => m.map === null)).toBe(true);
+  });
+
+  it('removes at once with reduced motion', () => {
+    (window as any).matchMedia = (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+    });
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire({ disappearAnimation: 'fade' })], []);
+    layer.apply([], ['a']);
+    expect(animations).toHaveLength(0);
+    expect(created[0].map).toBeNull();
+  });
+});
+
 describe('WebMarkerLayer iconView', () => {
   const pill = toWireViewNodes({
     type: 'view',
@@ -252,6 +361,48 @@ describe('WebMarkerLayer iconView', () => {
       ],
       { duration: 150, easing: 'ease-out' }
     );
+  });
+
+  it('fades in by opacity only, to the marker opacity, on the first appearance', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([viewMarker({ appearAnimation: 'fade', opacity: 0.8 })], []);
+    layer.apply([viewMarker({ appearAnimation: 'fade', opacity: 0.8, zIndex: 3 })], []);
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate).toHaveBeenCalledWith([{ opacity: 0 }, { opacity: 0.8 }], {
+      duration: 150,
+      easing: 'ease-out',
+    });
+  });
+
+  it('ends the fade-in when the opacity changes, not on other changes', () => {
+    const cancel = jest.fn();
+    animate.mockReturnValue({ cancel });
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([viewMarker({ appearAnimation: 'fade', opacity: 1 })], []);
+    layer.apply([viewMarker({ appearAnimation: 'fade', opacity: 1, rotation: 90 })], []);
+    expect(cancel).not.toHaveBeenCalled();
+    layer.apply([viewMarker({ appearAnimation: 'fade', opacity: 0.3, rotation: 90 })], []);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect((created[0].content as HTMLElement).style.opacity).toBe('0.3');
+  });
+
+  it('ends the pop when its anchor changes', () => {
+    const cancel = jest.fn();
+    animate.mockReturnValue({ cancel });
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([viewMarker({ appearAnimation: 'pop' })], []);
+    layer.apply([viewMarker({ appearAnimation: 'pop', zIndex: 3 })], []);
+    expect(cancel).not.toHaveBeenCalled();
+    layer.apply([viewMarker({ appearAnimation: 'pop', zIndex: 3, anchorY: 0.5 })], []);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fade in with reduced motion', () => {
+    (window as any).matchMedia = (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+    });
+    new WebMarkerLayer(map, jest.fn()).apply([viewMarker({ appearAnimation: 'fade' })], []);
+    expect(animate).not.toHaveBeenCalled();
   });
 
   it('pops only on the first appearance, and not with reduced motion', () => {

@@ -108,13 +108,24 @@ export type MarkerViewNode =
   | { type: 'image'; source: ImageSourcePropType; style: MarkerImageStyle };
 
 /**
- * How a marker enters the map. `pop`: it starts transparent and centred on its coordinate, and
- * moves into place while fading in (150 ms, ease-out); on iOS and web it also grows from 60%
- * size. Android markers can't scale without visible flicker, so there it only fades and moves.
- * Skipped when the system's reduce motion setting is on (on Android, when animations are off).
- * Named after the iOS SDK's `appearAnimation`, but our motion, not the SDK's own pop.
+ * How a marker enters the map. `pop` looks different per platform: on iOS it is the SDK's own pop
+ * (`kGMSMarkerAnimationPop`: grows from its anchor, no fade); on web it starts transparent at 60%
+ * size, centred on its coordinate, and grows, fades and moves into place (150 ms, ease-out); on
+ * Android it does the same without the growth (markers can't scale without visible flicker).
+ * `fade`: it fades in from transparent (150 ms, ease-out). Skipped when the system's reduce motion
+ * setting is on (on Android, when animations are off).
  */
-export type MarkerAppearAnimation = 'none' | 'pop';
+export type MarkerAppearAnimation = 'none' | 'pop' | 'fade';
+
+/**
+ * How a marker leaves the map when it is removed. `fade`: it fades out (150 ms, ease-in) and is
+ * then removed. While it fades, taps pass through it, and adding the same `id` back stops the fade
+ * and keeps the marker. A marker removed while it is still appearing fades from the opacity it has
+ * reached. Unmounting the map drops fading markers at once. Skipped when the system's reduce motion
+ * setting is on (on Android, when animations are off). Opt-in: on an idle map every fading frame
+ * redraws the whole map, which costs more than an instant removal (docs/DESIGN.md).
+ */
+export type MarkerDisappearAnimation = 'none' | 'fade';
 
 export type MarkerData = {
   id: string;
@@ -139,6 +150,8 @@ export type MarkerData = {
   iconView?: MarkerViewNode;
   /** Defaults to `none`. Plays once, when the marker first shows. See {@link MarkerAppearAnimation}. */
   appearAnimation?: MarkerAppearAnimation;
+  /** Defaults to `none`. Plays when the marker is removed. See {@link MarkerDisappearAnimation}. */
+  disappearAnimation?: MarkerDisappearAnimation;
   anchor?: Anchor;
   zIndex?: number;
   /** 0..1 */

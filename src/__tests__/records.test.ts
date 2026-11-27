@@ -29,6 +29,7 @@ const expected: Record<string, string[]> = {
     icon: 0,
     iconView: 0,
     appearAnimation: 0,
+    disappearAnimation: 0,
     anchorX: 0,
     anchorY: 0,
     zIndex: 0,

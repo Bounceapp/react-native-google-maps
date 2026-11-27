@@ -94,21 +94,3 @@ func layoutMarkerView(_ nodes: [LayoutNode], measureText: (Int) -> (width: Doubl
   place(0, x: 0, y: 0)
   return frames
 }
-
-/// Where a marker sits while it pops in, for a live view that animates it: the box that holds
-/// it both at rest and at the start (at `scale`, centred on the anchor), and the anchor as a
-/// fraction of that box. `width` × `height` is the marker at rest, `anchor` a fraction of it.
-func popContainer(width: Double, height: Double, anchorX: Double, anchorY: Double, scale: Double)
-  -> (frame: LayoutFrame, anchorX: Double, anchorY: Double)
-{
-  let pointX = anchorX * width
-  let pointY = anchorY * height
-  let startWidth = width * scale
-  let startHeight = height * scale
-  let minX = min(0, pointX - startWidth / 2)
-  let minY = min(0, pointY - startHeight / 2)
-  let maxX = max(width, pointX + startWidth / 2)
-  let maxY = max(height, pointY + startHeight / 2)
-  let frame = LayoutFrame(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-  return (frame, (pointX - minX) / frame.width, (pointY - minY) / frame.height)
-}

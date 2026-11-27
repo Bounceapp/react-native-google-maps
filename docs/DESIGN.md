@@ -87,13 +87,46 @@ objects (`view`, `text`, `image`) with a handful of style props:
 - Text uses fonts by their React Native name: `ReactFontManager` on Android (what `<Text>` and
   expo-font use), `UIFont(name:)` on iOS.
 
-`appearAnimation: 'pop'` is the one animation. A classic marker can't scale, so for its 150 ms
-iOS shows the bitmap in a live `iconView` (Google's documented way to animate a marker), in a
-box that holds both the start and the rest, then goes back to the shared bitmap. Android has no
+`appearAnimation: 'pop'` uses what each platform has, so it looks different on each. iOS sets the
+SDK's own `kGMSMarkerAnimationPop` (the marker grows from its anchor, with no fade); it replaced a
+hand-rolled pop that showed the bitmap in a live `iconView` for 150 ms, which cost about 20% more
+CPU during a pan with 200 popping markers in the simulator. The SDK plays its pop even with
+reduce motion on, so the view skips it then, as the other platforms do. Android has no
 `iconView` on classic markers, and a new bitmap per frame was tried and dropped: the SDK draws
 nothing until each one is uploaded, so the marker flickers. There the pop animates only alpha
-and the anchor (from the centre to rest), which are cheap; it loses the growth. On both, the
-marker's anchor differs from the record's while it plays, so hit testing reads the record's.
+and the anchor (from the centre to rest), which are cheap; it loses the growth. While it plays
+the marker's anchor differs from the record's, so hit testing reads the record's. Web grows,
+fades and moves the content element with the Web Animations API. `appearAnimation: 'fade'` is the
+same on all three: 150 ms, ease-out, on the `GMSMarkerLayer` opacity with Core Animation on iOS,
+the marker's alpha from 0 with a `ValueAnimator` on Android, and the content's opacity on web.
+iOS doesn't use the SDK's own `kGMSMarkerAnimationFadeIn` here: the SDK draws it over the layer's
+opacity, with no way to read or stop it, so a marker removed while it played finished appearing,
+dropped part of the way, and only then faded out. The layer's own opacity is 0 from before the
+marker lands until the fade-in ends, because the SDK draws a new marker a frame or two before a
+Core Animation added to it starts. An update that changes what an appear animation drives (its
+opacity, or the pop's anchor) ends the animation, so the new value lands at once; any other
+update, such as a new position, leaves it running.
+
+`disappearAnimation: 'fade'` fades a removed marker out over 150 ms, with what each platform
+already has for it: iOS animates the `GMSMarkerLayer` opacity with Core Animation (the SDK renders
+it), Android runs a `ValueAnimator` on the marker's alpha like the pop (an `ObjectAnimator` would
+find no `setAlpha` once R8 has renamed it, and never fade), and web animates the content element's
+opacity with the Web Animations API (no `will-change`: promoting every marker to a layer measured
+worse). The lifecycle lives in `FeatureLayer` (unit tested on both platforms): a fading marker
+leaves the layer at once, so hit tests, late icon loads and presses skip it; adding its `id` back
+stops the fade and keeps the marker, in its place in the layer's order and with any look that
+finished loading meanwhile (read from the icon cache); unmounting removes fading markers at once.
+
+A marker removed while it is still appearing fades from the opacity it has reached: the fade-out
+takes over from the fade-in, or from the Android pop, which stops where it is. The iOS pop is the
+SDK's and leaves the layer's opacity alone, so the marker fades while it finishes growing.
+
+It is opt-in, and `none` stays the default, because a fade is not free on an idle map: every
+frame of it redraws the whole map (about nine extra map frames per fade on an Android emulator),
+where an instant removal redraws once. During a pan, when the map redraws every frame anyway, 50
+markers fading at once measured within noise of an instant removal on all three platforms. Those
+numbers come from an Android emulator, the iOS simulator and CPU-throttled desktop Chrome only;
+run `pnpm e2e:bench:android:fade` on a real low-end phone before turning it on in an app.
 
 ### Why diffs go through a view function, not props
 

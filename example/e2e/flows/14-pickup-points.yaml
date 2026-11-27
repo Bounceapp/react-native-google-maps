@@ -1,0 +1,43 @@
+appId: ${APP_ID}
+name: "Pickup points: the selected point gets a distance label, which follows the selection"
+---
+- runFlow:
+    file: ../subflows/open-use-case.yaml
+    env:
+      BUTTON: open-pickup-points
+      READY: ".*status:ready markers:11 selected:-.*"
+- extendedWaitUntil:
+    visible: "Hotel Central(\\. )?"
+    timeout: 10000
+- tapOn: "Hotel Central(\\. )?"
+- extendedWaitUntil:
+    visible:
+      text: ".*markers:12 selected:p4.*"
+    timeout: 5000
+# The label pops in above the pin.
+- extendedWaitUntil:
+    visible: "Hotel Central, 5 min walk(\\. )?"
+    timeout: 5000
+# The label lies over the pins around it and lets their taps through. Another point: its label
+# pops in, and the first one fades out.
+- tapOn: "Bakery(\\. )?"
+- extendedWaitUntil:
+    visible:
+      text: ".*markers:12 selected:p7.*"
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "Bakery, 11 min walk(\\. )?"
+    timeout: 5000
+- extendedWaitUntil:
+    notVisible: "Hotel Central, 5 min walk(\\. )?"
+    timeout: 5000
+# The search location's pin isn't tappable: a tap on it is a tap on the map, which clears the
+# selection.
+- tapOn: "Search location(\\. )?"
+- extendedWaitUntil:
+    visible:
+      text: ".*markers:11 selected:-.*"
+    timeout: 5000
+- extendedWaitUntil:
+    notVisible: "Bakery, 11 min walk(\\. )?"
+    timeout: 5000

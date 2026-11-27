@@ -8,8 +8,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Point
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.PathInterpolator
@@ -104,6 +106,11 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     remove = { marker ->
       (marker.tag as? MarkerTag)?.let { tag -> tag.pop?.let { tag.pop = null; it.cancel() } }
       marker.remove()
+    },
+    leave = ::fadeOut,
+    stay = { marker, data ->
+      stopFade(marker, data)
+      catchUpLook(marker, data)
     },
   )
 
@@ -216,7 +223,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
    * the tappable marker under the finger whose anchor is nearest to it (see [nearestHit]).
    */
   private fun markerAtTouch(map: GoogleMap, sdkChoice: String?): String? {
-    val tappable = { id: String -> markers.data(id)?.tappable != false }
+    // Only markers still in the layer: one fading out is gone as far as taps are concerned.
+    val tappable = { id: String -> markers.data(id)?.tappable == true }
     if (touchX.isNaN()) return tapTarget(hit = null, sdkChoice, tappable)
     val projection = map.projection
     val bearing = map.cameraPosition.bearing
@@ -264,6 +272,11 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   fun destroy() {
     if (wiring.dropped) return
     MapRegistry.remove(this)
+    // Appear animations hold their marker until they end; stop them with the map.
+    for ((_, marker) in markers.entries()) {
+      val tag = marker.tag as? MarkerTag ?: continue
+      tag.pop?.let { tag.pop = null; it.cancel() }
+    }
     markers.clear()
     polylines.clear()
     polygons.clear()
@@ -379,8 +392,12 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   private fun updateMarker(marker: Marker, previous: MarkerRecord, next: MarkerRecord) {
-    // A change mid-animation lands on the marker at rest, not on an animation frame.
-    endPop(marker, next)
+    // A change to what an appear animation drives (the pop's anchor and opacity, the fade's
+    // opacity) lands at once, not when the animation, still running towards the old values, ends.
+    // Any other change leaves it running, as on iOS and web.
+    if (previous.opacity != next.opacity || previous.anchorX != next.anchorX || previous.anchorY != next.anchorY) {
+      endPop(marker, next)
+    }
     if (previous.latitude != next.latitude || previous.longitude != next.longitude) {
       marker.position = LatLng(next.latitude, next.longitude)
     }
@@ -426,7 +443,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val id = data.id
     // In the view's scope: dropping the view stops waiting at once, so a slow download can't keep
     // it in memory. The load itself goes on for any other map that wants the same icon.
-    viewScope.launch {
+    // Dispatched, not immediate: a fast load can finish without suspending, and its check below
+    // must run after the layer has stored this marker, or it reads the marker as removed.
+    viewScope.launch(Dispatchers.Main) {
       val loaded = if (data.iconView.isNotEmpty()) {
         IconLoader.loadView(context, data.iconView, key, density)
       } else {
@@ -451,8 +470,32 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val appearing = !tag.shown
     tag.shown = true
     marker.isVisible = true
-    // With animations off in the system settings, the animator jumps straight to its end.
-    if (appearing && data.appearAnimation == AppearAnimation.POP && tag.icon != null) pop(marker, data)
+    if (!appearing) return
+    when (data.appearAnimation) {
+      // With animations off in the system settings, the animator jumps straight to its end.
+      AppearAnimation.POP -> pop(marker, data)
+      AppearAnimation.FADE -> if (animatorsEnabled()) fadeIn(marker, data)
+      AppearAnimation.NONE -> {}
+    }
+  }
+
+  /** The `fade` appear animation: the marker's alpha from 0, kept in [MarkerTag.pop] like the pop. */
+  private fun fadeIn(marker: Marker, data: MarkerRecord) {
+    val tag = marker.tag as MarkerTag
+    val animator = ValueAnimator.ofFloat(0f, data.opacity.toFloat()).apply {
+      duration = FADE_DURATION_MS
+      interpolator = PathInterpolator(0f, 0f, 0.58f, 1f) // CSS ease-out, as on web
+    }
+    animator.addUpdateListener { marker.alpha = it.animatedValue as Float }
+    animator.addListener(object : AnimatorListenerAdapter() {
+      override fun onAnimationEnd(animation: Animator) {
+        if (tag.pop !== animation) return
+        markers.data(tag.id)?.let { endPop(marker, it) }
+      }
+    })
+    tag.pop = animator
+    marker.alpha = 0f
+    animator.start()
   }
 
   /**
@@ -483,6 +526,68 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     marker.alpha = 0f
     animator.start()
   }
+
+  /**
+   * The `fade` disappear animation, on the marker's own alpha like [pop]. A ValueAnimator, not an
+   * ObjectAnimator: R8 renames `Marker.setAlpha` in release builds, so the reflective "alpha"
+   * property is not found and the marker never fades. Follows the system animator duration scale;
+   * with animations off the marker goes at once.
+   */
+  private fun fadeOut(marker: Marker, data: MarkerRecord, done: () -> Unit): Boolean {
+    if (data.disappearAnimation != DisappearAnimation.FADE || !marker.isVisible || !animatorsEnabled()) return false
+    val tag = marker.tag as MarkerTag
+    // A marker removed while it is still appearing fades from where it is: putting it at rest
+    // first would flash it to full opacity. [stopFade] puts it at rest if it comes back.
+    tag.pop?.let { tag.pop = null; it.cancel() }
+    val animator = ValueAnimator.ofFloat(marker.alpha, 0f).apply {
+      duration = FADE_DURATION_MS
+      interpolator = PathInterpolator(0.42f, 0f, 1f, 1f) // CSS ease-in, as on iOS and web
+    }
+    animator.addUpdateListener { marker.alpha = it.animatedValue as Float }
+    animator.addListener(object : AnimatorListenerAdapter() {
+      override fun onAnimationEnd(animation: Animator) {
+        if (tag.fade !== animation) return
+        tag.fade = null
+        done()
+      }
+    })
+    tag.fade = animator
+    animator.start()
+    return true
+  }
+
+  /**
+   * Stops a fade-out (the marker was added back, or the map is going) with the marker at rest: its
+   * opacity, and its anchor, which a pop the fade-out interrupted left part of the way.
+   */
+  private fun stopFade(marker: Marker, data: MarkerRecord) {
+    val tag = marker.tag as? MarkerTag ?: return
+    val animator = tag.fade ?: return
+    tag.fade = null
+    animator.cancel()
+    marker.setAnchor(data.anchorX.toFloat(), data.anchorY.toFloat())
+    marker.alpha = data.opacity.toFloat()
+  }
+
+  /**
+   * For a marker added back mid-fade. While it was leaving it was out of [markers], so a look that
+   * finished loading then was dropped by [loadLook]; it is in the cache now. A look still loading
+   * needs nothing: its load finds the marker back in the layer.
+   */
+  private fun catchUpLook(marker: Marker, data: MarkerRecord) {
+    val tag = marker.tag as? MarkerTag ?: return
+    val ready = readyLook(data) ?: return
+    if (ready === tag.icon) return
+    marker.setIcon(ready.descriptor)
+    tag.icon = ready
+  }
+
+  private fun animatorsEnabled(): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      ValueAnimator.areAnimatorsEnabled()
+    } else {
+      Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
+    }
 
   /** Puts a popping marker back at rest: its anchor and opacity. */
   private fun endPop(marker: Marker, data: MarkerRecord) {
@@ -651,12 +756,17 @@ private class MarkerTag(val id: String) {
   var icon: IconLoader.Icon? = null
   /** Whether it has been on the map, so the appear animation plays once. */
   var shown = false
-  /** The running pop animation. */
+  /** The running appear animation (pop or fade). */
   var pop: ValueAnimator? = null
+  /** The running fade-out animation. */
+  var fade: ValueAnimator? = null
 }
 
 /** The `pop` appear animation's length (MarkerAppearAnimation in types.ts). */
 private const val POP_DURATION_MS = 150L
+
+/** The `fade` appear and disappear animations' length (types.ts). */
+private const val FADE_DURATION_MS = 150L
 
 /** The live map views, so the module can pass on low-memory events. */
 @MainThread

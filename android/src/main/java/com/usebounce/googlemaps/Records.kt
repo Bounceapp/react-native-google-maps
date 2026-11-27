@@ -52,6 +52,12 @@ class IconRecord : Record {
 enum class AppearAnimation(val value: String) : Enumerable {
   NONE("none"),
   POP("pop"),
+  FADE("fade"),
+}
+
+enum class DisappearAnimation(val value: String) : Enumerable {
+  NONE("none"),
+  FADE("fade"),
 }
 
 enum class ViewNodeType(val value: String) : Enumerable {
@@ -112,6 +118,7 @@ class MarkerRecord : Record {
   @Field var icon: IconRecord? = null
   @Field var iconView: List<MarkerViewNodeRecord> = emptyList()
   @Field var appearAnimation: AppearAnimation = AppearAnimation.NONE
+  @Field var disappearAnimation: DisappearAnimation = DisappearAnimation.NONE
   @Field var anchorX: Double = 0.5
   @Field var anchorY: Double = 1.0
   @Field var zIndex: Double = 0.0

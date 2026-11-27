@@ -1,0 +1,51 @@
+appId: ${APP_ID}
+name: markers with fade appear and disappear animations show, redraw, and go once removed
+---
+- runFlow: ../subflows/open-map.yaml
+- tapOn:
+    id: fade
+- assertVisible: "Fade: on"
+# Labels and the ring fade in.
+- tapOn:
+    id: labels
+- extendedWaitUntil:
+    visible: "Label 5 min walk(\\. )?"
+    timeout: 5000
+- assertVisible: "Ring(\\. )?"
+# Once in, a faded-in marker takes taps like any other.
+- tapOn: "Ring(\\. )?"
+- extendedWaitUntil:
+    visible:
+      text: ".*event:marker:ring.*"
+    timeout: 5000
+# A new tree redraws in place, with no fade.
+- tapOn:
+    id: labels
+- extendedWaitUntil:
+    visible: "Label 12 min drive(\\. )?"
+    timeout: 5000
+- assertNotVisible: "Label 5 min walk(\\. )?"
+# Removed, both fade out and are then gone.
+- tapOn:
+    id: labels
+- assertVisible:
+    text: ".*markers:300.*"
+- extendedWaitUntil:
+    notVisible: "Label 12 min drive(\\. )?"
+    timeout: 5000
+- extendedWaitUntil:
+    notVisible: "Ring(\\. )?"
+    timeout: 5000
+# Image markers too: the tap pins fade in, then out.
+- tapOn:
+    id: tap-pins
+- extendedWaitUntil:
+    visible: "Base pin(\\. )?"
+    timeout: 5000
+- tapOn:
+    id: tap-pins
+- extendedWaitUntil:
+    notVisible: "Base pin(\\. )?"
+    timeout: 5000
+- assertVisible:
+    text: ".*markers:300.*"

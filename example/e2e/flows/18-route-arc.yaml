@@ -1,0 +1,23 @@
+appId: ${APP_ID}
+name: "Trip arc: a pin at each end of a dashed curve, framed again for the next trip"
+---
+- runFlow:
+    file: ../subflows/open-use-case.yaml
+    env:
+      BUTTON: open-route-arc
+      READY: ".*status:ready trip:0 markers:2 polylines:1 points:49.*"
+- assertVisible: "Airport → Cais do Sodré"
+- extendedWaitUntil:
+    visible: "From Airport(\\. )?"
+    timeout: 10000
+- assertVisible: "To Cais do Sodré(\\. )?"
+- tapOn:
+    id: next-trip
+- extendedWaitUntil:
+    visible:
+      text: ".*trip:1 markers:2 polylines:1 points:49.*"
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "From Rossio(\\. )?"
+    timeout: 10000
+- assertVisible: "To Belém(\\. )?"

@@ -1,0 +1,36 @@
+appId: ${APP_ID}
+name: "Address picker: a drag lifts the pin and sets the centre, a spot moves the camera onto it"
+---
+- runFlow:
+    file: ../subflows/open-use-case.yaml
+    env:
+      BUTTON: open-address-picker
+      READY: ".*status:ready pin:down center:38.7223,-9.1393 spot:- lifts:0.*"
+- extendedWaitUntil:
+    visible: "Main entrance(\\. )?"
+    timeout: 10000
+# The driver only sees the screen once the map is still again, so the lift shows as a count: one
+# drag lifted the pin once, and it came down on a new centre.
+- swipe:
+    start: "60%,35%"
+    end: "30%,40%"
+- extendedWaitUntil:
+    visible:
+      text: ".*pin:down center:\\S+ spot:- lifts:1.*"
+    timeout: 10000
+- assertNotVisible:
+    text: ".*center:38.7223,-9.1393.*"
+# A tap on a suggested spot moves the camera onto it. That move is the app's: the pin stays down.
+- tapOn: "Main entrance(\\. )?"
+- extendedWaitUntil:
+    visible:
+      text: ".*pin:down center:38.7235,-9.1382 spot:entrance lifts:1.*"
+    timeout: 10000
+# Dragging away from the spot deselects it.
+- swipe:
+    start: "60%,35%"
+    end: "30%,40%"
+- extendedWaitUntil:
+    visible:
+      text: ".*pin:down center:\\S+ spot:- lifts:2.*"
+    timeout: 10000

@@ -1,6 +1,7 @@
 package com.usebounce.googlemaps
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -102,5 +103,92 @@ class FeatureLayerTest {
     layer.apply(List(500) { Item("$it", it + 1) }, List(500) { "${it + 500}" })
     assertEquals(500, layer.size)
     assertEquals(500, updates.size)
+  }
+
+  /** A layer whose removals animate: `done` is kept per handle until the test ends the animation. */
+  private val pending = mutableMapOf<Handle, () -> Unit>()
+  private val stayed = mutableListOf<Item>()
+  private val animated = FeatureLayer<Item, Handle>(
+    idOf = { it.id },
+    create = { Handle(it).also(created::add) },
+    update = { handle, previous, next -> handle.item = next; updates += previous to next },
+    remove = { it.removed = true },
+    leave = { handle, data, done -> if (data.value < 0) false else true.also { pending[handle] = done } },
+    stay = { handle, data -> pending.remove(handle); stayed += data },
+  )
+
+  @Test fun `an animated removal keeps the object until done, but hides it from lookups`() {
+    animated.apply(listOf(Item("a", 1)), emptyList())
+    val handle = animated.handle("a")!!
+    animated.apply(emptyList(), listOf("a"))
+    assertFalse(handle.removed)
+    assertNull(animated.handle("a"))
+    assertNull(animated.data("a"))
+    assertEquals(0, animated.entries().count())
+    pending.getValue(handle)()
+    assertTrue(handle.removed)
+  }
+
+  @Test fun `leave can decline and the object goes at once`() {
+    animated.apply(listOf(Item("a", -1)), emptyList())
+    val handle = animated.handle("a")!!
+    animated.apply(emptyList(), listOf("a"))
+    assertTrue(handle.removed)
+  }
+
+  @Test fun `re-adding mid-animation stops it and keeps the same object`() {
+    animated.apply(listOf(Item("a", 1)), emptyList())
+    val handle = animated.handle("a")!!
+    animated.apply(emptyList(), listOf("a"))
+    val done = pending.getValue(handle)
+    animated.apply(listOf(Item("a", 2)), emptyList())
+    assertSame(handle, animated.handle("a"))
+    assertEquals(listOf(Item("a", 1)), stayed)
+    assertEquals(listOf(Item("a", 1) to Item("a", 2)), updates)
+    assertEquals(1, created.size)
+    // The stopped animation's late `done` must not remove the marker that came back.
+    done()
+    assertFalse(handle.removed)
+    assertSame(handle, animated.handle("a"))
+  }
+
+  @Test fun `re-adding mid-animation keeps its place in the order`() {
+    animated.apply(listOf(Item("a", 1), Item("b", 1), Item("c", 1)), emptyList())
+    animated.apply(emptyList(), listOf("a"))
+    animated.apply(listOf(Item("a", 1), Item("d", 1)), emptyList())
+    assertEquals(listOf("a", "b", "c", "d"), animated.entries().map { it.first.id }.toList())
+  }
+
+  @Test fun `a done from an earlier removal can't end a later one`() {
+    animated.apply(listOf(Item("a", 1)), emptyList())
+    val handle = animated.handle("a")!!
+    animated.apply(emptyList(), listOf("a"))
+    val first = pending.getValue(handle)
+    animated.apply(listOf(Item("a", 1)), emptyList())
+    animated.apply(emptyList(), listOf("a"))
+    first()
+    assertFalse(handle.removed)
+    pending.getValue(handle)()
+    assertTrue(handle.removed)
+  }
+
+  @Test fun `finishLeaving stops every animation and removes those objects now`() {
+    animated.apply(listOf(Item("a", 1), Item("b", 1)), emptyList())
+    val a = animated.handle("a")!!
+    val b = animated.handle("b")!!
+    animated.apply(emptyList(), listOf("a"))
+    animated.finishLeaving()
+    assertTrue(a.removed)
+    assertFalse(b.removed)
+    assertEquals(listOf(Item("a", 1)), stayed)
+  }
+
+  @Test fun `clear ends removal animations too`() {
+    animated.apply(listOf(Item("a", 1)), emptyList())
+    val handle = animated.handle("a")!!
+    animated.apply(emptyList(), listOf("a"))
+    animated.clear()
+    assertTrue(handle.removed)
+    assertEquals(0, animated.size)
   }
 }

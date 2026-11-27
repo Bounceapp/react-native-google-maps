@@ -124,6 +124,15 @@ final class FeatureLayerTests: XCTestCase {
     XCTAssertFalse(handle.removed)
   }
 
+  func testReAddingMidAnimationKeepsItsPlaceInTheOrder() {
+    animated.apply(upserts: [Item(id: "a", value: 1), Item(id: "b", value: 1), Item(id: "c", value: 1)], removes: [])
+    animated.apply(upserts: [], removes: ["a"])
+    animated.apply(upserts: [Item(id: "a", value: 1), Item(id: "d", value: 1)], removes: [])
+    var ids: [String] = []
+    animated.forEach { item, _ in ids.append(item.id) }
+    XCTAssertEqual(ids, ["a", "b", "c", "d"])
+  }
+
   func testDoneFromAnEarlierRemovalCantEndALaterOne() {
     animated.apply(upserts: [Item(id: "a", value: 1)], removes: [])
     let handle = animated.handle("a")!

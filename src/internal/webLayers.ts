@@ -24,6 +24,8 @@ export class WebMarkerLayer {
     string,
     { marker: google.maps.marker.AdvancedMarkerElement; data: WireMarker; animation: Animation }
   >();
+  /** The appear animation each marker's content element played, so a change can end it. */
+  private appearing = new WeakMap<HTMLElement, Animation>();
 
   constructor(
     private readonly map: google.maps.Map,
@@ -89,8 +91,27 @@ export class WebMarkerLayer {
         : `translate(${(0.5 - data.anchorX) * (data.icon?.width ?? 0)}px, ${(1 - data.anchorY) * (data.icon?.height ?? 0)}px) rotate(${data.rotation}deg)`;
       marker.content.style.transform = transform;
       marker.content.style.opacity = String(data.opacity);
-      if (!previous && data.appearAnimation === 'pop') pop(marker.content, transform, data);
-      if (!previous && data.appearAnimation === 'fade') fadeIn(marker.content, data);
+      // A change to what an appear animation drives lands at once, not when the animation (still
+      // running towards the old values) ends.
+      if (
+        previous &&
+        (previous.opacity !== data.opacity ||
+          (data.appearAnimation === 'pop' &&
+            (previous.anchorX !== data.anchorX ||
+              previous.anchorY !== data.anchorY ||
+              previous.rotation !== data.rotation)))
+      ) {
+        this.appearing.get(marker.content)?.cancel();
+      }
+      if (!previous) {
+        const appear =
+          data.appearAnimation === 'pop'
+            ? pop(marker.content, transform, data)
+            : data.appearAnimation === 'fade'
+              ? fadeIn(marker.content, data)
+              : undefined;
+        if (appear) this.appearing.set(marker.content, appear);
+      }
     }
   }
 
@@ -147,11 +168,11 @@ function image(data: WireMarker): HTMLImageElement {
  * Translating by the anchor's offset from the centre (percentages of the element's own size)
  * puts the centre where the anchor sits at rest.
  */
-function pop(element: HTMLElement, rest: string, data: WireMarker) {
-  if (typeof element.animate !== 'function') return;
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+function pop(element: HTMLElement, rest: string, data: WireMarker): Animation | undefined {
+  if (typeof element.animate !== 'function') return undefined;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
   const from = `${rest} translate(${(data.anchorX - 0.5) * 100}%, ${(data.anchorY - 0.5) * 100}%) scale(${POP_FROM_SCALE})`;
-  element.animate(
+  return element.animate(
     [
       { transform: from, opacity: 0 },
       { transform: rest, opacity: data.opacity },
@@ -164,10 +185,10 @@ const POP_DURATION_MS = 150;
 const POP_FROM_SCALE = 0.6;
 
 /** The `fade` appear animation: opacity only, on the content element like the pop. */
-function fadeIn(element: HTMLElement, data: WireMarker) {
-  if (typeof element.animate !== 'function') return;
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-  element.animate([{ opacity: 0 }, { opacity: data.opacity }], {
+function fadeIn(element: HTMLElement, data: WireMarker): Animation | undefined {
+  if (typeof element.animate !== 'function') return undefined;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
+  return element.animate([{ opacity: 0 }, { opacity: data.opacity }], {
     duration: FADE_DURATION_MS,
     easing: 'ease-out',
   });

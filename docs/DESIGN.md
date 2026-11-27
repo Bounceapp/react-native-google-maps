@@ -97,9 +97,13 @@ nothing until each one is uploaded, so the marker flickers. There the pop animat
 and the anchor (from the centre to rest), which are cheap; it loses the growth. While it plays
 the marker's anchor differs from the record's, so hit testing reads the record's. Web grows,
 fades and moves the content element with the Web Animations API. `appearAnimation: 'fade'` is the
-same on all three as far as the eye goes: the SDK's own `kGMSMarkerAnimationFadeIn` on iOS (also
-played under reduce motion, so skipped there by the view), the marker's alpha from 0 with a
-`ValueAnimator` on Android, and the content's opacity on web.
+same on all three: 150 ms, ease-out, on the `GMSMarkerLayer` opacity with Core Animation on iOS,
+the marker's alpha from 0 with a `ValueAnimator` on Android, and the content's opacity on web.
+iOS doesn't use the SDK's own `kGMSMarkerAnimationFadeIn` here: the SDK draws it over the layer's
+opacity, with no way to read or stop it, so a marker removed while it played finished appearing,
+dropped part of the way, and only then faded out. The layer's own opacity is 0 from before the
+marker lands until the fade-in ends, because the SDK draws a new marker a frame or two before a
+Core Animation added to it starts.
 
 `disappearAnimation: 'fade'` fades a removed marker out over 150 ms, with what each platform
 already has for it: iOS animates the `GMSMarkerLayer` opacity with Core Animation (the SDK renders
@@ -108,7 +112,12 @@ find no `setAlpha` once R8 has renamed it, and never fade), and web animates the
 opacity with the Web Animations API (no `will-change`: promoting every marker to a layer measured
 worse). The lifecycle lives in `FeatureLayer` (unit tested on both platforms): a fading marker
 leaves the layer at once, so hit tests, late icon loads and presses skip it; adding its `id` back
-stops the fade and keeps the marker; unmounting removes fading markers at once.
+stops the fade and keeps the marker, in its place in the layer's order and with any look that
+finished loading meanwhile (read from the icon cache); unmounting removes fading markers at once.
+
+A marker removed while it is still appearing fades from the opacity it has reached: the fade-out
+takes over from the fade-in, or from the Android pop, which stops where it is. The iOS pop is the
+SDK's and leaves the layer's opacity alone, so the marker fades while it finishes growing.
 
 It is opt-in, and `none` stays the default, because a fade is not free on an idle map: every
 frame of it redraws the whole map (about nine extra map frames per fade on an Android emulator),

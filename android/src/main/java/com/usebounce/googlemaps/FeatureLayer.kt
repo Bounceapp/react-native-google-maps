@@ -3,7 +3,8 @@ package com.usebounce.googlemaps
 /**
  * id → SDK object, fed by the diffs JS sends. JS only sends once the map is ready, so every
  * upsert can be materialised at once. Kept free of SDK types so it can be unit tested on the JVM.
- * Iterates in the order features were added, so whatever depends on order (tap ties) is stable.
+ * Iterates in the order features were first added, so whatever depends on order (tap ties) is
+ * stable.
  *
  * A removed feature can leave with an animation: [leave] starts it and returns true, and calls
  * `done` when it ends. Until then the feature is out of [entries], [handle] and [data] (so taps and
@@ -17,7 +18,8 @@ internal class FeatureLayer<Data, Handle>(
   private val leave: (handle: Handle, data: Data, done: () -> Unit) -> Boolean = { _, _, _ -> false },
   private val stay: (handle: Handle, data: Data) -> Unit = { _, _ -> },
 ) {
-  private class Entry<Data, Handle>(var data: Data, val handle: Handle)
+  /** [order] is when it was added: a feature that comes back from a removal keeps its place. */
+  private class Entry<Data, Handle>(var data: Data, val handle: Handle, val order: Long)
 
   /** One per removal animation, so a `done` from an earlier one can't end a later one. */
   private class Leaving<Data, Handle>(val entry: Entry<Data, Handle>)
@@ -26,6 +28,7 @@ internal class FeatureLayer<Data, Handle>(
   // does. If create throws, the layer holds what it held before that item.
   private val entries = LinkedHashMap<String, Entry<Data, Handle>>()
   private val leaving = HashMap<String, Leaving<Data, Handle>>()
+  private var added = 0L
 
   val size: Int get() = entries.size
 
@@ -41,7 +44,7 @@ internal class FeatureLayer<Data, Handle>(
         update(entry.handle, entry.data, next)
         entry.data = next
       } else {
-        entries[id] = Entry(next, create(next))
+        entries[id] = Entry(next, create(next), added++)
       }
     }
   }
@@ -65,8 +68,12 @@ internal class FeatureLayer<Data, Handle>(
 
   fun data(id: String): Data? = entries[id]?.data
 
-  /** Data and handle of every feature, oldest first. */
-  fun entries(): Sequence<Pair<Data, Handle>> = entries.values.asSequence().map { it.data to it.handle }
+  /**
+   * Data and handle of every feature, oldest first. The map is already in that order unless a
+   * feature came back from a removal, so the sort has next to nothing to do.
+   */
+  fun entries(): Sequence<Pair<Data, Handle>> =
+    entries.values.sortedBy { it.order }.asSequence().map { it.data to it.handle }
 
   /** Stops every removal animation and removes those features now. */
   fun finishLeaving() {

@@ -152,6 +152,13 @@ class FeatureLayerTest {
     assertSame(handle, animated.handle("a"))
   }
 
+  @Test fun `re-adding mid-animation keeps its place in the order`() {
+    animated.apply(listOf(Item("a", 1), Item("b", 1), Item("c", 1)), emptyList())
+    animated.apply(emptyList(), listOf("a"))
+    animated.apply(listOf(Item("a", 1), Item("d", 1)), emptyList())
+    assertEquals(listOf("a", "b", "c", "d"), animated.entries().map { it.first.id }.toList())
+  }
+
   @Test fun `a done from an earlier removal can't end a later one`() {
     animated.apply(listOf(Item("a", 1)), emptyList())
     val handle = animated.handle("a")!!

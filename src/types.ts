@@ -112,18 +112,18 @@ export type MarkerViewNode =
  * (`kGMSMarkerAnimationPop`: grows from its anchor, no fade); on web it starts transparent at 60%
  * size, centred on its coordinate, and grows, fades and moves into place (150 ms, ease-out); on
  * Android it does the same without the growth (markers can't scale without visible flicker).
- * `fade`: it fades in from transparent (iOS: the SDK's `kGMSMarkerAnimationFadeIn`; Android and
- * web: 150 ms, ease-out). Skipped when the system's reduce motion setting is on (on Android, when
- * animations are off).
+ * `fade`: it fades in from transparent (150 ms, ease-out). Skipped when the system's reduce motion
+ * setting is on (on Android, when animations are off).
  */
 export type MarkerAppearAnimation = 'none' | 'pop' | 'fade';
 
 /**
  * How a marker leaves the map when it is removed. `fade`: it fades out (150 ms, ease-in) and is
  * then removed. While it fades, taps pass through it, and adding the same `id` back stops the fade
- * and keeps the marker. Unmounting the map drops fading markers at once. Skipped when the system's
- * reduce motion setting is on (on Android, when animations are off). Opt-in: on an idle map every
- * fading frame redraws the whole map, which costs more than an instant removal (docs/DESIGN.md).
+ * and keeps the marker. A marker removed while it is still appearing fades from the opacity it has
+ * reached. Unmounting the map drops fading markers at once. Skipped when the system's reduce motion
+ * setting is on (on Android, when animations are off). Opt-in: on an idle map every fading frame
+ * redraws the whole map, which costs more than an instant removal (docs/DESIGN.md).
  */
 export type MarkerDisappearAnimation = 'none' | 'fade';
 

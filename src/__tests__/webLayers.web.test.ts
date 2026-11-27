@@ -374,6 +374,29 @@ describe('WebMarkerLayer iconView', () => {
     });
   });
 
+  it('ends the fade-in when the opacity changes, not on other changes', () => {
+    const cancel = jest.fn();
+    animate.mockReturnValue({ cancel });
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([viewMarker({ appearAnimation: 'fade', opacity: 1 })], []);
+    layer.apply([viewMarker({ appearAnimation: 'fade', opacity: 1, rotation: 90 })], []);
+    expect(cancel).not.toHaveBeenCalled();
+    layer.apply([viewMarker({ appearAnimation: 'fade', opacity: 0.3, rotation: 90 })], []);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect((created[0].content as HTMLElement).style.opacity).toBe('0.3');
+  });
+
+  it('ends the pop when its anchor changes', () => {
+    const cancel = jest.fn();
+    animate.mockReturnValue({ cancel });
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([viewMarker({ appearAnimation: 'pop' })], []);
+    layer.apply([viewMarker({ appearAnimation: 'pop', zIndex: 3 })], []);
+    expect(cancel).not.toHaveBeenCalled();
+    layer.apply([viewMarker({ appearAnimation: 'pop', zIndex: 3, anchorY: 0.5 })], []);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
   it('does not fade in with reduced motion', () => {
     (window as any).matchMedia = (query: string) => ({
       matches: query === '(prefers-reduced-motion: reduce)',

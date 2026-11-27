@@ -108,7 +108,10 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       marker.remove()
     },
     leave = ::fadeOut,
-    stay = ::stopFade,
+    stay = { marker, data ->
+      stopFade(marker, data)
+      catchUpLook(marker, data)
+    },
   )
 
   private val polylines = FeatureLayer<PolylineRecord, Polyline>(
@@ -461,7 +464,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val appearing = !tag.shown
     tag.shown = true
     marker.isVisible = true
-    if (!appearing || tag.icon == null) return
+    if (!appearing) return
     when (data.appearAnimation) {
       // With animations off in the system settings, the animator jumps straight to its end.
       AppearAnimation.POP -> pop(marker, data)
@@ -527,7 +530,9 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private fun fadeOut(marker: Marker, data: MarkerRecord, done: () -> Unit): Boolean {
     if (data.disappearAnimation != DisappearAnimation.FADE || !marker.isVisible || !animatorsEnabled()) return false
     val tag = marker.tag as MarkerTag
-    endPop(marker, data)
+    // A marker removed while it is still appearing fades from where it is: putting it at rest
+    // first would flash it to full opacity. [stopFade] puts it at rest if it comes back.
+    tag.pop?.let { tag.pop = null; it.cancel() }
     val animator = ValueAnimator.ofFloat(marker.alpha, 0f).apply {
       duration = FADE_DURATION_MS
       interpolator = PathInterpolator(0.42f, 0f, 1f, 1f) // CSS ease-in, as on iOS and web
@@ -545,13 +550,30 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     return true
   }
 
-  /** Stops a fade-out (the marker was added back, or the map is going) at the marker's opacity. */
+  /**
+   * Stops a fade-out (the marker was added back, or the map is going) with the marker at rest: its
+   * opacity, and its anchor, which a pop the fade-out interrupted left part of the way.
+   */
   private fun stopFade(marker: Marker, data: MarkerRecord) {
     val tag = marker.tag as? MarkerTag ?: return
     val animator = tag.fade ?: return
     tag.fade = null
     animator.cancel()
+    marker.setAnchor(data.anchorX.toFloat(), data.anchorY.toFloat())
     marker.alpha = data.opacity.toFloat()
+  }
+
+  /**
+   * For a marker added back mid-fade. While it was leaving it was out of [markers], so a look that
+   * finished loading then was dropped by [loadLook]; it is in the cache now. A look still loading
+   * needs nothing: its load finds the marker back in the layer.
+   */
+  private fun catchUpLook(marker: Marker, data: MarkerRecord) {
+    val tag = marker.tag as? MarkerTag ?: return
+    val ready = readyLook(data) ?: return
+    if (ready === tag.icon) return
+    marker.setIcon(ready.descriptor)
+    tag.icon = ready
   }
 
   private fun animatorsEnabled(): Boolean =

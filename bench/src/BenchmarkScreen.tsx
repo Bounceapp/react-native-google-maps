@@ -79,7 +79,8 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Benchmark'>;
  *
  * - commit: render + commit of the mount that created the markers (React work and, with Fabric,
  *   the shadow tree for every marker view)
- * - update: the same, averaged over the focus changes of the run (one icon swap each)
+ * - update: the same, averaged over the focus changes of the run (one icon swap each) or, in a
+ *   fade run, over its removals and re-adds
  * - ready / idle: ms from mount to the library's map-ready and first camera-idle events
  *
  * "Run" plays a fixed sequence of focus changes and camera moves; e2e/run-android.py wraps it
@@ -117,8 +118,8 @@ export function BenchmarkScreen({ route, navigation }: Props) {
     } else {
       updateCommits.current.push(ms);
     }
-    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- Runs once per marker set, i.e. per mount and per focus change.
-  }, [stores, focus]);
+    // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- Runs once per marker set, i.e. per mount, focus change, and removal or re-add of a fade run.
+  }, [stores, focus, hidden]);
 
   const markReady = () => {
     setMetrics((m) => (m.ready === undefined ? { ...m, ready: performance.now() - mountedAt } : m));

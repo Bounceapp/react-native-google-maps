@@ -403,7 +403,7 @@ export function MapScreen({ navigation, route }: Props) {
             onPress={() => setFade((v) => !v)}
           />
           <Button
-            title="Open focused"
+            title="Open"
             testID="open-focused"
             onPress={() => navigation.push('Store', { id: focusedId ?? stores[0].id })}
           />

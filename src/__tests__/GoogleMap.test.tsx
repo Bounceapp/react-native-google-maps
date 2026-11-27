@@ -283,6 +283,26 @@ describe('GoogleMap (native)', () => {
       expect(camera.zoom).toBeLessThan(14);
     });
 
+    it('fits bounds asked for before the map is ready to the size it is laid out at', async () => {
+      const ref = createRef<GoogleMapRef>();
+      await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);
+      let fit!: Promise<void>;
+      await act(async () => {
+        fit = ref.current!.fitBounds(
+          [
+            { latitude: 38.7, longitude: -9.2 },
+            { latitude: 38.74, longitude: -9.1 },
+          ],
+          { animated: false }
+        );
+      });
+      await fire('onMapReady', { width: 400, height: 800 });
+      await act(async () => fit);
+      // 0.1° of longitude across 400 pt: log2(400 / (256 × 0.1 / 360)) ≈ 12.5.
+      const [camera] = mockNative.animateCamera.mock.calls[0] as [any, number];
+      expect(camera.zoom).toBeCloseTo(12.5, 0);
+    });
+
     it('uses the SDK default animation when no duration is given', async () => {
       const ref = createRef<GoogleMapRef>();
       await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);

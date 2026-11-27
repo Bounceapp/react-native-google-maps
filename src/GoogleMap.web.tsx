@@ -267,6 +267,8 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     return {
       animateCamera: (camera, options) => animate(camera, options?.duration),
       fitBounds: async (coordinates, options) => {
+        // The fit depends on the container's size, which a map mounted while hidden only has later.
+        await currentMap();
         const { padding, minZoom, maxZoom } = latest.current;
         const insets =
           typeof options?.padding === 'number'

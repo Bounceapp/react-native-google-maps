@@ -161,7 +161,8 @@ laid out, so the projection works and `getBounds`/`fitBounds` can be called from
 Web fires it on the first `idle`; Android and iOS fire it once `getMapAsync` / construction has
 finished and the view has a non-zero size (the SDKs' own ready callbacks don't wait for layout).
 The event carries that size, because `fitBounds` runs its maths in JS and React's own `onLayout`
-event is not guaranteed to have arrived first.
+event is not guaranteed to have arrived first. A `fitBounds` asked for before the map is ready
+does that maths once the gate opens, not when it is called, so it uses the same size.
 
 Unmounting closes the gate: ref commands still waiting, and any made afterwards, reject with
 "the map was unmounted" rather than hanging. A camera animation already running natively is

@@ -229,6 +229,33 @@ describe('GoogleMap (web)', () => {
     expect(map.getZoom()).toBeCloseTo(2);
   });
 
+  it('fits bounds asked for before the map is ready to the size the container has by then', async () => {
+    const container = { clientWidth: 0, clientHeight: 0 };
+    const ref = createRef<GoogleMapRef>();
+    await act(async () => {
+      create(<GoogleMap ref={ref} initialCamera={CAMERA} />, { createNodeMock: () => container });
+    });
+    await settle();
+    const map = FakeMap.instances[0]!;
+    let fit!: Promise<void>;
+    await act(async () => {
+      fit = ref.current!.fitBounds(
+        [
+          { latitude: 0, longitude: -45 },
+          { latitude: 0, longitude: 45 },
+        ],
+        { animated: false }
+      );
+    });
+    container.clientWidth = 256;
+    container.clientHeight = 256;
+    await act(async () => map.fire('idle'));
+    await act(async () => fit);
+    await settle();
+    // 90° of longitude is a quarter of the world: 256 px wide at zoom 2.
+    expect(map.getZoom()).toBeCloseTo(2);
+  });
+
   it('keeps the last real size when a hidden screen reports a 0×0 layout', async () => {
     const container = { clientWidth: 256, clientHeight: 256 };
     const { ref, map, renderer } = await mount({}, container);

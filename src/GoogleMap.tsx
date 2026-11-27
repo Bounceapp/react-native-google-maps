@@ -179,6 +179,8 @@ export function GoogleMap({
       animateCamera: async (camera, options) =>
         (await whenReady()).animateCamera(camera, options?.duration ?? -1),
       fitBounds: async (coordinates, options) => {
+        // The fit depends on the map's size, which is only known once it is laid out.
+        const map = await whenReady();
         const { padding, minZoom, maxZoom } = latest.current.props;
         const camera = fitBounds({
           coordinates,
@@ -190,9 +192,10 @@ export function GoogleMap({
           maxZoom,
         });
         if (!camera) return;
-        await (
-          await whenReady()
-        ).animateCamera({ ...camera, bearing: 0, tilt: 0 }, options?.animated === false ? 0 : -1);
+        await map.animateCamera(
+          { ...camera, bearing: 0, tilt: 0 },
+          options?.animated === false ? 0 : -1
+        );
       },
       getCamera: async () => (await whenReady()).getCamera(),
       getBounds: async () => (await whenReady()).getBounds(),

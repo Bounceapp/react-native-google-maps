@@ -392,8 +392,12 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   private fun updateMarker(marker: Marker, previous: MarkerRecord, next: MarkerRecord) {
-    // A change mid-animation lands on the marker at rest, not on an animation frame.
-    endPop(marker, next)
+    // A change to what an appear animation drives (the pop's anchor and opacity, the fade's
+    // opacity) lands at once, not when the animation, still running towards the old values, ends.
+    // Any other change leaves it running, as on iOS and web.
+    if (previous.opacity != next.opacity || previous.anchorX != next.anchorX || previous.anchorY != next.anchorY) {
+      endPop(marker, next)
+    }
     if (previous.latitude != next.latitude || previous.longitude != next.longitude) {
       marker.position = LatLng(next.latitude, next.longitude)
     }

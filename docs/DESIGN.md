@@ -103,7 +103,9 @@ iOS doesn't use the SDK's own `kGMSMarkerAnimationFadeIn` here: the SDK draws it
 opacity, with no way to read or stop it, so a marker removed while it played finished appearing,
 dropped part of the way, and only then faded out. The layer's own opacity is 0 from before the
 marker lands until the fade-in ends, because the SDK draws a new marker a frame or two before a
-Core Animation added to it starts.
+Core Animation added to it starts. An update that changes what an appear animation drives (its
+opacity, or the pop's anchor) ends the animation, so the new value lands at once; any other
+update, such as a new position, leaves it running.
 
 `disappearAnimation: 'fade'` fades a removed marker out over 150 ms, with what each platform
 already has for it: iOS animates the `GMSMarkerLayer` opacity with Core Animation (the SDK renders

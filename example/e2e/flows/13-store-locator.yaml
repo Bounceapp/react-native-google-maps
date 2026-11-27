@@ -1,0 +1,41 @@
+appId: ${APP_ID}
+name: "Store locator: a tapped pin is selected, its card opens the store, a map tap clears it"
+---
+- runFlow:
+    file: ../subflows/open-use-case.yaml
+    env:
+      BUTTON: open-store-locator
+      READY: ".*status:ready markers:300 selected:-.*"
+# The pins are on the map once one of them can be found.
+- extendedWaitUntil:
+    visible: "Store 7(\\. )?"
+    timeout: 10000
+# Pins overlap: the tap selects the one whose anchor is nearest.
+- tapOn: "Store 7(\\. )?"
+- extendedWaitUntil:
+    visible:
+      text: ".*selected:s\\d+.*"
+    timeout: 5000
+- copyTextFrom:
+    id: status
+- evalScript: ${output.selected = maestro.copiedText.match(/selected:(s\d+)/)[1]}
+- tapOn:
+    id: store-card
+- extendedWaitUntil:
+    visible:
+      id: store-title
+    timeout: 5000
+- assertVisible: "Store ${output.selected}"
+- tapOn:
+    id: back
+- extendedWaitUntil:
+    visible:
+      text: ".*status:ready markers:300 selected:${output.selected}.*"
+    timeout: 10000
+# The stores are all around the middle of the map: a tap near its top edge is a tap on the map.
+- tapOn:
+    point: "50%,20%"
+- extendedWaitUntil:
+    visible:
+      text: ".*markers:300 selected:-.*"
+    timeout: 5000

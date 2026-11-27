@@ -344,8 +344,17 @@ pnpm e2e:bench:android   # bench app vs react-native-maps (release build)
 pnpm e2e:bench:ios       # bench app on the simulator, one library per build (release build)
 ```
 
-The example app in [`example/`](example/) is a store map with 300 markers that runs the same flow
-as the Bounce search map: tap a pin to focus it, tap again to open the store, go back. Run it with
+The example app in [`example/`](example/) has one screen per use case, each a short file in
+[`example/src/useCases/`](example/src/useCases/) to copy from:
+
+- **Store locator:** 300 image pins; tap one to select it, then its card to open the store.
+- **Pickup point picker:** pins of two kinds; the selected one gets a distance label above it.
+- **Address picker:** a pin fixed over the middle of the map that lifts while the map is dragged,
+  and suggested spots to tap.
+- **User location label:** a "You are here" label that fades out the first time the map is dragged.
+
+Its playground has every feature on one store map with 300 markers, and runs the same flow as the
+Bounce search map: tap a pin to focus it, tap again to open the store, go back. Run the app with
 `pnpm example web` (the web build) or `pnpm example ios` / `pnpm example android` (`expo run:*`);
 `pnpm example start` starts Metro for an installed build. The library has native code, so iOS and
 Android need a development build, and Expo Go can't run it.

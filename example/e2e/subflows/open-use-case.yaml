@@ -1,0 +1,16 @@
+appId: ${APP_ID}
+---
+# Opens the use case behind the home screen's ${BUTTON} and waits for its status line to match ${READY}.
+- launchApp:
+    clearState: true
+# Debug builds load the JS bundle from Metro after a state clear, which can take a while.
+- extendedWaitUntil:
+    visible:
+      id: ${BUTTON}
+    timeout: 60000
+- tapOn:
+    id: ${BUTTON}
+- extendedWaitUntil:
+    visible:
+      text: ${READY}
+    timeout: 30000

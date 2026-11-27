@@ -142,6 +142,7 @@ export function MapScreen({ navigation, route }: Props) {
   const [mapType, setMapType] = useState<MapType>('normal');
   const [status, setStatus] = useState('loading');
   const [lastEvent, setLastEvent] = useState('none');
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [tapPins, setTapPins] = useState(false);
   // "lean" turns off 3D buildings and the compass, like the react-native-maps arm in Bounce.
   const [mapUi, setMapUi] = useState<'full' | 'lean'>('full');
@@ -310,6 +311,8 @@ export function MapScreen({ navigation, route }: Props) {
           if (id === focusedId) navigation.push('Store', { id });
           else setFocusedId(id);
         }}
+        // Web only: the mouse over a marker.
+        onMarkerHover={({ id }) => setHoveredId(id)}
         onCameraIdle={({ camera, gesture }) =>
           setLastEvent(`idle:${camera.zoom.toFixed(1)}:${gesture ? 'gesture' : 'api'}`)
         }
@@ -317,7 +320,7 @@ export function MapScreen({ navigation, route }: Props) {
 
       <View style={styles.panel}>
         <Text testID="status" style={styles.status}>
-          {`status:${status} markers:${markers.length} focused:${focusedId ?? '-'} event:${lastEvent} type:${mapType} shapes:${polygons.length + circles.length} animation:${animation} ui:${mapUi}`}
+          {`status:${status} markers:${markers.length} focused:${focusedId ?? '-'} event:${lastEvent} type:${mapType} shapes:${polygons.length + circles.length} animation:${animation} ui:${mapUi} hover:${hoveredId ?? '-'}`}
         </Text>
         <View style={styles.row}>
           <Button

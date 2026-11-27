@@ -62,6 +62,19 @@ test('user gestures are reported as gestures', async ({ page }) => {
   await expect(status(page)).toContainText(/event:idle:12\.0:gesture/);
 });
 
+test('hovering a marker reports it, and leaving it reports null', async ({ page }) => {
+  await openMap(page);
+  // The click that opened the map left the mouse where a marker may now be.
+  await status(page).hover();
+  await expect(status(page)).toContainText('hover:-');
+  // Markers overlap, so the one reported is whichever is on top under the mouse.
+  await marker(page, 'Store 7').hover({ force: true });
+  await expect(status(page)).toContainText(/hover:s\d+/);
+
+  await status(page).hover();
+  await expect(status(page)).toContainText('hover:-');
+});
+
 test('marker and polyline updates apply without losing markers', async ({ page }) => {
   await openMap(page);
   for (let i = 0; i < 5; i++) await page.getByTestId('shuffle').click();

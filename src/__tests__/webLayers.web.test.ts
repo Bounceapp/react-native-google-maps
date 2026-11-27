@@ -37,6 +37,11 @@ class FakeShape {
 }
 
 let created: FakeAdvancedMarker[] = [];
+
+/** jsdom has no PointerEvent; the layer only reads `pointerType`. */
+function pointer(type: string, pointerType = 'mouse') {
+  return Object.assign(new Event(type), { pointerType });
+}
 const map = {} as google.maps.Map;
 
 beforeEach(() => {
@@ -108,6 +113,41 @@ describe('WebMarkerLayer (advanced markers)', () => {
     created[0].dispatchEvent(new Event('gmp-click'));
     expect(onPress).toHaveBeenCalledTimes(1);
     expect(created[0].gmpClickable).toBe(false);
+  });
+
+  it('reports the tappable marker under the mouse, and null when it leaves', () => {
+    const onHover = jest.fn();
+    const layer = new WebMarkerLayer(map, jest.fn(), onHover);
+    layer.apply([wire(), wire({ id: 'b' }), wire({ id: 'c', tappable: false })], []);
+    const [a, b, c] = created;
+
+    a.dispatchEvent(pointer('pointerenter'));
+    a.dispatchEvent(pointer('pointerleave'));
+    b.dispatchEvent(pointer('pointerenter'));
+    c.dispatchEvent(pointer('pointerenter'));
+    c.dispatchEvent(pointer('pointerleave'));
+    expect(onHover.mock.calls).toEqual([['a'], [null], ['b']]);
+  });
+
+  it('ignores touch and pen pointers', () => {
+    const onHover = jest.fn();
+    new WebMarkerLayer(map, jest.fn(), onHover).apply([wire()], []);
+    created[0].dispatchEvent(pointer('pointerenter', 'touch'));
+    created[0].dispatchEvent(pointer('pointerenter', 'pen'));
+    expect(onHover).not.toHaveBeenCalled();
+  });
+
+  it('reports null when the hovered marker is removed or made untappable', () => {
+    const onHover = jest.fn();
+    const layer = new WebMarkerLayer(map, jest.fn(), onHover);
+    layer.apply([wire(), wire({ id: 'b' })], []);
+    created[0].dispatchEvent(pointer('pointerenter'));
+    layer.apply([wire({ tappable: false })], []);
+    created[1].dispatchEvent(pointer('pointerenter'));
+    layer.apply([], ['b']);
+    // The removed marker's own leave, if the browser sends one, reports nothing more.
+    created[1].dispatchEvent(pointer('pointerleave'));
+    expect(onHover.mock.calls).toEqual([['a'], [null], ['b'], [null]]);
   });
 
   it('updates in place and keeps the image element when the icon is unchanged', () => {

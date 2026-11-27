@@ -135,8 +135,10 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
         ...dynamicOptions(p),
       });
       map.current = instance;
-      markerLayer.current = new WebMarkerLayer(instance, (id) =>
-        latest.current.onMarkerPress?.({ id })
+      markerLayer.current = new WebMarkerLayer(
+        instance,
+        (id) => latest.current.onMarkerPress?.({ id }),
+        (id) => latest.current.onMarkerHover?.({ id })
       );
       polylineLayer.current = new WebShapeLayer(
         instance,

@@ -3,14 +3,17 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import storeFeaturedPin from '../../assets/pins/store-featured.webp';
+import storeSelectedPin from '../../assets/pins/store-selected.webp';
+import storePin from '../../assets/pins/store.webp';
 import type { RootStackParamList } from '../navigation';
 import { LISBON, makeStores } from '../stores';
 import { Card, CARD_INSET, CENTER_ANCHOR, WEB_MAP } from './shared';
 
 const PINS = {
-  normal: require('../../assets/pins/store.webp'),
-  featured: require('../../assets/pins/store-featured.webp'),
-  selected: require('../../assets/pins/store-selected.webp'),
+  normal: storePin,
+  featured: storeFeaturedPin,
+  selected: storeSelectedPin,
 };
 const PIN_SIZE = { width: 38, height: 38 };
 

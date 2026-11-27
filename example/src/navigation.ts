@@ -4,6 +4,8 @@ export type RootStackParamList = {
   PickupPoints: undefined;
   AddressPicker: undefined;
   UserLocationLabel: undefined;
+  DriverRoute: undefined;
+  RouteArc: undefined;
   Map: { count?: number } | undefined;
   Store: { id: string };
 };

@@ -10,7 +10,9 @@ import { lastAnimation } from './src/lastAnimation';
 import { Button, MapScreen } from './src/MapScreen';
 import type { RootStackParamList } from './src/navigation';
 import { AddressPickerScreen } from './src/useCases/AddressPickerScreen';
+import { DriverRouteScreen } from './src/useCases/DriverRouteScreen';
 import { PickupPointsScreen } from './src/useCases/PickupPointsScreen';
+import { RouteArcScreen } from './src/useCases/RouteArcScreen';
 import { StoreLocatorScreen } from './src/useCases/StoreLocatorScreen';
 import { UserLocationLabelScreen } from './src/useCases/UserLocationLabelScreen';
 
@@ -41,6 +43,12 @@ export default function App() {
           component={UserLocationLabelScreen}
           options={{ title: 'User location label' }}
         />
+        <Stack.Screen
+          name="DriverRoute"
+          component={DriverRouteScreen}
+          options={{ title: 'Driver route' }}
+        />
+        <Stack.Screen name="RouteArc" component={RouteArcScreen} options={{ title: 'Trip arc' }} />
         <Stack.Screen name="Map" component={MapScreen} options={{ title: 'Playground' }} />
         <Stack.Screen name="Store" component={StoreScreen} />
       </Stack.Navigator>
@@ -73,6 +81,16 @@ function HomeScreen({ navigation }: NativeStackScreenProps<RootStackParamList, '
         title="User location label"
         testID="open-user-location-label"
         onPress={() => navigation.navigate('UserLocationLabel')}
+      />
+      <Button
+        title="Driver route"
+        testID="open-driver-route"
+        onPress={() => navigation.navigate('DriverRoute')}
+      />
+      <Button
+        title="Trip arc"
+        testID="open-route-arc"
+        onPress={() => navigation.navigate('RouteArc')}
       />
       <Text style={styles.heading}>Every feature on one map</Text>
       <Button

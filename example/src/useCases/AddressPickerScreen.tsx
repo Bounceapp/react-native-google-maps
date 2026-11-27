@@ -8,10 +8,10 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 
+import PIN from '../../assets/pins/address.webp';
 import { LISBON } from '../stores';
 import { Card, CENTER_ANCHOR, WEB_MAP } from './shared';
 
-const PIN = require('../../assets/pins/address.webp');
 const PIN_SIZE = 48;
 const ZOOM = 16;
 

@@ -12,14 +12,17 @@ import {
   type PolylineData,
 } from '@bounceapp/react-native-google-maps';
 
+import bluePin from '../assets/pins/blue.png';
+import greenPin from '../assets/pins/green.png';
+import orangePin from '../assets/pins/orange.png';
 import { lastAnimation } from './lastAnimation';
 import type { RootStackParamList } from './navigation';
 import { AREA, LISBON, makeStores, RADIUS } from './stores';
 
 const PINS = {
-  blue: require('../assets/pins/blue.png'),
-  green: require('../assets/pins/green.png'),
-  orange: require('../assets/pins/orange.png'),
+  blue: bluePin,
+  green: greenPin,
+  orange: orangePin,
 };
 
 const MAP_TYPES: MapType[] = ['normal', 'satellite', 'hybrid', 'terrain'];

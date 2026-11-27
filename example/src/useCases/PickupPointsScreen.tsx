@@ -8,15 +8,20 @@ import {
 import { useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import originPin from '../../assets/pins/origin.webp';
+import hotelSelectedPin from '../../assets/pins/point-hotel-selected.webp';
+import hotelPin from '../../assets/pins/point-hotel.webp';
+import otherSelectedPin from '../../assets/pins/point-other-selected.webp';
+import otherPin from '../../assets/pins/point-other.webp';
 import { LISBON } from '../stores';
 import { Card, CARD_INSET, CENTER_ANCHOR, WEB_MAP } from './shared';
 
 const PINS = {
-  hotel: require('../../assets/pins/point-hotel.webp'),
-  hotelSelected: require('../../assets/pins/point-hotel-selected.webp'),
-  other: require('../../assets/pins/point-other.webp'),
-  otherSelected: require('../../assets/pins/point-other-selected.webp'),
-  origin: require('../../assets/pins/origin.webp'),
+  hotel: hotelPin,
+  hotelSelected: hotelSelectedPin,
+  other: otherPin,
+  otherSelected: otherSelectedPin,
+  origin: originPin,
 };
 const PIN = 38;
 const PIN_SIZE = { width: PIN, height: PIN };

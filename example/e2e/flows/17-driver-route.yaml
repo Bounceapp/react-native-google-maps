@@ -1,0 +1,41 @@
+appId: ${APP_ID}
+name: "Driver route: each update shortens the decoded route, which goes once the driver arrives"
+---
+- runFlow:
+    file: ../subflows/open-use-case.yaml
+    env:
+      BUTTON: open-driver-route
+      READY: ".*status:ready update:0 polylines:1 points:14.*"
+- assertVisible: "Driver arrives in 8 min"
+- assertVisible: "Driver(\\. )?"
+- assertVisible: "Destination(\\. )?"
+- tapOn:
+    id: next-update
+- extendedWaitUntil:
+    visible:
+      text: ".*update:1 polylines:1 points:10.*"
+    timeout: 5000
+- assertVisible: "Driver arrives in 5 min"
+- tapOn:
+    id: next-update
+- tapOn:
+    id: next-update
+- extendedWaitUntil:
+    visible:
+      text: ".*update:3 polylines:1 points:3.*"
+    timeout: 5000
+# Arrived: no route any more, the driver is on the destination.
+- tapOn:
+    id: next-update
+- extendedWaitUntil:
+    visible:
+      text: ".*update:4 polylines:0 points:0.*"
+    timeout: 5000
+- assertVisible: "Your driver has arrived"
+- assertVisible: "Driver(\\. )?"
+- tapOn:
+    id: restart
+- extendedWaitUntil:
+    visible:
+      text: ".*update:0 polylines:1 points:14.*"
+    timeout: 5000

@@ -7,11 +7,11 @@ import {
 import { useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import DOT from '../../assets/pins/user-location.webp';
 import { Button } from '../MapScreen';
 import { LISBON } from '../stores';
 import { Card, CARD_INSET, CENTER_ANCHOR, WEB_MAP } from './shared';
 
-const DOT = require('../../assets/pins/user-location.webp');
 const DOT_SIZE = 28;
 const ZOOM = 15;
 // This screen's card is taller than the others': it has a row of buttons.

@@ -31,7 +31,10 @@
     "google-maps",
     "maps"
   ],
-  "repository": "https://github.com/Bounceapp/react-native-google-maps",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bounceapp/react-native-google-maps.git"
+  },
   "bugs": {
     "url": "https://github.com/Bounceapp/react-native-google-maps/issues"
   },
@@ -91,5 +94,8 @@
     "!ios/.build",
     "!ios/.swiftpm",
     "!ios/GoogleMaps"
-  ]
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

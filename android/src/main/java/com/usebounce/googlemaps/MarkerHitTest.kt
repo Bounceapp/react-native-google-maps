@@ -63,3 +63,36 @@ internal fun nearestHit(boxes: Sequence<HitBox>, x: Float, y: Float, sdkChoice: 
   }
   return best?.id
 }
+
+/**
+ * A latitude/longitude rectangle, for leaving out the markers a tap can't reach before they cost
+ * SDK calls. [west] is greater than [east] when it lies across the antimeridian.
+ */
+internal class GeoBox(val south: Double, val north: Double, val west: Double, val east: Double) {
+  fun contains(latitude: Double, longitude: Double): Boolean {
+    if (latitude < south || latitude > north) return false
+    val wrapped = wrap(longitude)
+    return if (west <= east) wrapped in west..east else wrapped >= west || wrapped <= east
+  }
+
+  companion object {
+    /**
+     * The smallest box around [points] (latitude to longitude), which must span less than half a
+     * turn of longitude: past that, points alone don't say which way round the box goes.
+     */
+    fun around(points: List<Pair<Double, Double>>): GeoBox {
+      val south = points.minOf { it.first }
+      val north = points.maxOf { it.first }
+      val longitudes = points.map { wrap(it.second) }
+      val west = longitudes.min()
+      val east = longitudes.max()
+      if (east - west <= 180) return GeoBox(south, north, west, east)
+      // The points are on both sides of the antimeridian: the box runs from the western-most of
+      // the eastern ones (positive) round to the eastern-most of the western ones (negative).
+      return GeoBox(south, north, west = longitudes.filter { it > 0 }.min(), east = longitudes.filter { it <= 0 }.max())
+    }
+
+    /** Into [-180, 180). */
+    private fun wrap(longitude: Double): Double = ((longitude + 180) % 360 + 360) % 360 - 180
+  }
+}

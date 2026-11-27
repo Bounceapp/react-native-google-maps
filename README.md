@@ -233,7 +233,8 @@ only paused and resumed on detach and re-attach. Re-creating it on every re-atta
 overlapping markers: a focused pin raised above its neighbours loses the tap to one underneath.
 react-native-google-maps resolves the tap itself: of the markers under the finger, the one whose
 anchor (its position on the map) is nearest gets it, so a tap aimed at one of several dense pins
-reaches it; on equal distance, the higher `zIndex` wins.
+reaches it; on equal distance, the higher `zIndex` wins. And the press comes as the finger lifts,
+not after the SDKs' 300 ms wait to rule out a double tap.
 
 The reasoning behind each decision is in [docs/DESIGN.md](docs/DESIGN.md).
 

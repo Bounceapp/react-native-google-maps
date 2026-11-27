@@ -30,6 +30,12 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   private var mapView: GMSMapView?
   private let touches = TouchRecorder()
+  // The farthest an icon reaches from its anchor point is at most its diagonal (`iconReach`, in
+  // points, of the largest one so far; the default pin's to begin with) times how far the anchor
+  // is from the icon's far side (`anchorReach`, 1 for an anchor on the icon). They only grow: too
+  // wide a reach costs time, too narrow a one would lose taps.
+  private var iconReach = hypot(defaultMarkerSize.width, defaultMarkerSize.height)
+  private var anchorReach: CGFloat = 1
   private var readySent = false
   private var applied = AppliedProps()
   private var lastMoveWasGesture = false
@@ -128,6 +134,7 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     view.settings.compassButton = false
     // Markers with an accessibilityLabel become VoiceOver (and E2E) elements.
     view.accessibilityElementsHidden = false
+    touches.onTap = { [weak self] in self?.pressMarkerAtOnce() }
     view.addGestureRecognizer(touches)
     addSubview(view)
     mapView = view
@@ -256,7 +263,7 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     if data.lookKey == nil {
       show(marker, data)
     } else if let image = readyLook(data) {
-      marker.icon = image
+      setIcon(marker, image)
       show(marker, data)
     } else {
       // Off the map until its icon is loaded, so the default red pin never flashes.
@@ -272,6 +279,7 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     }
     if previous.anchorX != next.anchorX || previous.anchorY != next.anchorY {
       marker.groundAnchor = CGPoint(x: next.anchorX, y: next.anchorY)
+      noteAnchor(next)
     }
     if previous.zIndex != next.zIndex { marker.zIndex = Int32(next.zIndex) }
     if previous.opacity != next.opacity {
@@ -291,7 +299,7 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       marker.icon = nil
       show(marker, next)
     } else if let image = readyLook(next) {
-      marker.icon = image
+      setIcon(marker, image)
       // It may still be off the map, waiting for an icon that never came: the load sees it's out
       // of date and leaves the marker alone.
       show(marker, next)
@@ -303,6 +311,7 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   private func configure(_ marker: GMSMarker, _ data: MarkerRecord) {
     marker.groundAnchor = CGPoint(x: data.anchorX, y: data.anchorY)
+    noteAnchor(data)
     marker.zIndex = Int32(data.zIndex)
     marker.opacity = Float(data.opacity)
     marker.rotation = data.rotation
@@ -336,7 +345,7 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
       // A look that can't be loaded leaves the marker as it was: off the map if it is new (never
       // the default pin), on its previous look if it had one.
       guard let image else { return }
-      marker.icon = image
+      setIcon(marker, image)
       show(marker, current)
     }
     if !data.iconView.isEmpty {
@@ -422,7 +431,7 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   /// loading needs nothing: its load finds the marker back in the layer.
   private func catchUpLook(_ marker: GMSMarker, _ data: MarkerRecord) {
     guard let image = readyLook(data), marker.icon !== image else { return }
-    marker.icon = image
+    setIcon(marker, image)
   }
 
   private func createPolyline(_ data: PolylineRecord) -> GMSPolyline {
@@ -542,27 +551,84 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   // MARK: - GMSMapViewDelegate
 
+  /// Reports a tap on a marker as the finger lifts, not when the SDK's callback comes: the SDK waits
+  /// about 300 ms to rule out a double tap. A double tap on a marker so presses it, then zooms. A
+  /// tap our hit test puts on no marker is left to the SDK's callbacks.
+  private func pressMarkerAtOnce() {
+    guard let mapView, let point = touches.location,
+      let id = nearestMarker(at: point, in: mapView, sdkChoice: nil)?.userData as? String
+    else { return }
+    touches.tap.markReported()
+    onMarkerPress(["id": id])
+  }
+
+  // A tap on a marker was most likely reported as the finger lifted (`pressMarkerAtOnce`); these
+  // callbacks then come about 300 ms later, and are dropped.
+
   func mapView(_ mapView: GMSMapView, didTap marker: GMSMarker) -> Bool {
+    // Returning true skips the SDK's default: centring the camera and opening an info window.
+    if touches.tap.takeReported() { return true }
+    // Called before the finger lifted (no double tap to wait for): the tap is reported here.
+    touches.tap.cancel()
     // The iOS SDK picks between overlapping markers by its own rules (zIndex ignored), so a tap
     // aimed at one pin can land on a neighbour whose icon overlaps it. Pick the nearest one ourselves.
     let winner = touches.location.flatMap { nearestMarker(at: $0, in: mapView, sdkChoice: marker) } ?? marker
     if let id = winner.userData as? String { onMarkerPress(["id": id]) }
-    // Returning true skips the SDK's default: centring the camera and opening an info window.
     return true
+  }
+
+  /// Sets the marker's icon, and keeps `aroundTouch` wide enough for it.
+  private func setIcon(_ marker: GMSMarker, _ image: UIImage) {
+    marker.icon = image
+    iconReach = max(iconReach, hypot(image.size.width, image.size.height))
+  }
+
+  /// Keeps `aroundTouch` wide enough for this marker's anchor.
+  private func noteAnchor(_ data: MarkerRecord) {
+    anchorReach = max(anchorReach, abs(data.anchorX), abs(1 - data.anchorX), abs(data.anchorY), abs(1 - data.anchorY))
+  }
+
+  /// Where a marker must be for its icon to reach `point`, or nil if that can't be told (then
+  /// every marker is tested). Testing a marker reads it and projects it, about 0.1 ms in the
+  /// simulator, so a tap on a map of 300 pins took 25 ms. This projects eight points, and leaves
+  /// the few pins around the finger to test.
+  private func aroundTouch(_ point: CGPoint, projection: GMSProjection, zoom: Float) -> GeoBox? {
+    let reach = iconReach * anchorReach + 1
+    // A box wider than a quarter of the world: its corners no longer say which way round it goes.
+    guard reach * 8 < 256 * pow(2, CGFloat(zoom)) else { return nil }
+    var corners: [(latitude: Double, longitude: Double)] = []
+    for (dx, dy) in [(-reach, -reach), (reach, -reach), (reach, reach), (-reach, reach)] {
+      let corner = CGPoint(x: point.x + dx, y: point.y + dy)
+      let coordinate = projection.coordinate(for: corner)
+      // A point off the map (past a pole, over a tilted map's horizon) comes back as another one.
+      guard CLLocationCoordinate2DIsValid(coordinate) else { return nil }
+      let back = projection.point(for: coordinate)
+      guard abs(back.x - corner.x) <= 1, abs(back.y - corner.y) <= 1 else { return nil }
+      corners.append((coordinate.latitude, coordinate.longitude))
+    }
+    return GeoBox.around(corners)
   }
 
   /// Of the tappable markers whose icon contains `point`, the one whose anchor is nearest to it
   /// (see `nearestCandidate`).
-  private func nearestMarker(at point: CGPoint, in mapView: GMSMapView, sdkChoice: GMSMarker) -> GMSMarker? {
+  private func nearestMarker(at point: CGPoint, in mapView: GMSMapView, sdkChoice: GMSMarker?) -> GMSMarker? {
     // The markers under the finger, oldest first (forEach's order).
     var hits: [GMSMarker] = []
     var candidates: [TapCandidate<Int>] = []
+    // Read once: each `mapView.projection` is a new snapshot of the camera.
+    let projection = mapView.projection
+    let camera = mapView.camera
+    let bearing = camera.bearing
+    let near = aroundTouch(point, projection: projection, zoom: camera.zoom)
     markers.forEach { data, marker in
-      guard marker.map != nil, data.tappable else { return }
+      guard data.tappable else { return }
+      // From the record alone: everything below reads the marker or projects it.
+      if let near, !near.contains(latitude: data.latitude, longitude: data.longitude) { return }
+      guard marker.map != nil else { return }
       let size = marker.icon?.size ?? defaultMarkerSize
-      let anchor = mapView.projection.point(for: marker.position)
+      let anchor = projection.point(for: marker.position)
       // Flat markers turn with the map, so their rotation is from north, not from the screen's up.
-      let rotation = marker.rotation - (marker.isFlat ? mapView.camera.bearing : 0)
+      let rotation = marker.rotation - (marker.isFlat ? bearing : 0)
       let groundAnchor = CGPoint(x: data.anchorX, y: data.anchorY)
       guard markerContains(point, anchorPoint: anchor, size: size, groundAnchor: groundAnchor, rotation: rotation)
       else { return }
@@ -574,6 +640,8 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   }
 
   func mapView(_ mapView: GMSMapView, didTapAt coordinate: CLLocationCoordinate2D) {
+    if touches.tap.takeReported() { return }
+    touches.tap.cancel()
     onMapPress(["coordinate": coordinateDictionary(coordinate)])
   }
 
@@ -652,9 +720,14 @@ private let fadeDuration = 0.15
 private let fadeAnimationKey = "rngooglemaps.fade"
 private let fadeInAnimationKey = "rngooglemaps.fadeIn"
 
-/// Remembers where the last touch began without taking part in gesture recognition.
+/// Follows the touches on the map without taking part in gesture recognition: remembers where the
+/// last one began, and calls `onTap` as soon as a tap lifts.
 final class TouchRecorder: UIGestureRecognizer, UIGestureRecognizerDelegate {
   private(set) var location: CGPoint?
+  /// Taps as UIKit tells them: the finger moved at most 10 pt, and lifted before a long press.
+  var tap = TapTracker(slop: 10, maxDuration: 0.5)
+  var onTap: (() -> Void)?
+  private var fingers = 0
 
   init() {
     super.init(target: nil, action: nil)
@@ -664,9 +737,35 @@ final class TouchRecorder: UIGestureRecognizer, UIGestureRecognizerDelegate {
     delegate = self
   }
 
+  // Stays .possible until the touches end, so it sees them all; it never recognizes, and lets
+  // every other recognizer run alongside, so it holds nothing up.
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-    location = touches.first.map { $0.location(in: view) }
+    fingers += touches.count
+    guard fingers == 1, let touch = touches.first else { return tap.cancel() }
+    let point = touch.location(in: view)
+    location = point
+    tap.down(point, time: touch.timestamp)
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    if let touch = touches.first { tap.move(touch.location(in: view)) }
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    fingers -= touches.count
+    guard fingers <= 0 else { return }
+    if let touch = touches.first, tap.up(touch.location(in: view), time: touch.timestamp) { onTap?() }
     state = .failed
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    tap.cancel()
+    state = .failed
+  }
+
+  override func reset() {
+    super.reset()
+    fingers = 0
   }
 
   func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {

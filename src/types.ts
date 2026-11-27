@@ -298,7 +298,8 @@ export type GoogleMapProps = {
   onPress?: (event: MapPressEvent) => void;
   /**
    * A marker was tapped. Native: of the tappable markers under the finger, the one whose anchor is
-   * nearest gets it, then the higher `zIndex`. Web: the marker drawn on top.
+   * nearest gets it, then the higher `zIndex`. Web: the marker drawn on top. Called as the finger
+   * lifts, so a double tap on a marker presses it, then zooms the map.
    */
   onMarkerPress?: (event: MarkerPressEvent) => void;
   /** The camera starts moving. */

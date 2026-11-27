@@ -14,6 +14,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.PathInterpolator
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
@@ -23,6 +24,7 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.MapView
+import com.google.android.gms.maps.Projection
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.Circle
 import com.google.android.gms.maps.model.CircleOptions
@@ -41,6 +43,10 @@ import expo.modules.kotlin.views.ExpoView
 import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.coroutines.resume
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +92,15 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   private var lastMoveWasGesture = false
   private var touchX = Float.NaN
   private var touchY = Float.NaN
+  // The farthest an icon reaches from its anchor point is at most its diagonal ([iconReach], in
+  // pixels, of the largest one so far; the default pin's to begin with) times how far the anchor
+  // is from the icon's far side ([anchorReach], 1 for an anchor on the icon). They only grow: too
+  // wide a reach costs time, too narrow a one would lose taps.
+  private var iconReach = defaultMarkerSize().let { (width, height) -> hypot(width.toFloat(), height.toFloat()) }
+  private var anchorReach = 1f
+  private val tap = ViewConfiguration.get(context).let {
+    TapTracker(slop = it.scaledTouchSlop.toFloat(), maxDuration = ViewConfiguration.getLongPressTimeout().toLong())
+  }
 
   /** Work tied to this map. Cancelled in [destroy], so nothing it waits on keeps the view alive. */
   private val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -187,13 +202,18 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     map.uiSettings.isIndoorLevelPickerEnabled = false
 
     // Returning true skips the SDK's default: centring the camera and opening an info window.
+    // A tap on a marker was most likely reported when the finger lifted (see dispatchTouchEvent);
+    // these clicks then come about 300 ms later, and are dropped.
     map.setOnMarkerClickListener { marker ->
+      if (tap.takeReported()) return@setOnMarkerClickListener true
       val id = markerAtTouch(map, sdkChoice = (marker.tag as? MarkerTag)?.id)
       if (id != null) onMarkerPress(mapOf("id" to id))
       else onMapPress(mapOf("coordinate" to latLngMap(touchCoordinate(map) ?: marker.position)))
       true
     }
-    map.setOnMapClickListener { onMapPress(mapOf("coordinate" to latLngMap(it))) }
+    map.setOnMapClickListener {
+      if (!tap.takeReported()) onMapPress(mapOf("coordinate" to latLngMap(it)))
+    }
     map.setOnCameraMoveStartedListener { reason ->
       lastMoveWasGesture = reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE
       onCameraMoveStart(mapOf("gesture" to lastMoveWasGesture))
@@ -209,12 +229,30 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-    // Remember where the finger went down; the SDK's marker click doesn't say.
-    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-      touchX = event.x
-      touchY = event.y
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        // Remember where the finger went down; the SDK's marker click doesn't say.
+        touchX = event.x
+        touchY = event.y
+        tap.down(event.x, event.y, event.eventTime)
+      }
+      MotionEvent.ACTION_MOVE -> tap.move(event.x, event.y)
+      MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> tap.cancel()
+      MotionEvent.ACTION_UP -> if (tap.up(event.x, event.y, event.eventTime)) pressMarkerAtOnce()
     }
     return super.dispatchTouchEvent(event)
+  }
+
+  /**
+   * Reports a tap on a marker as the finger lifts, not when the SDK's click comes: the SDK waits
+   * about 300 ms to rule out a double tap. A double tap on a marker so presses it, then zooms.
+   * A tap our hit test puts on no marker is left to the SDK's clicks.
+   */
+  private fun pressMarkerAtOnce() {
+    val map = map ?: return
+    val id = markerAtTouch(map, sdkChoice = null) ?: return
+    tap.reported()
+    onMarkerPress(mapOf("id" to id))
   }
 
   /**
@@ -227,9 +265,14 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val tappable = { id: String -> markers.data(id)?.tappable == true }
     if (touchX.isNaN()) return tapTarget(hit = null, sdkChoice, tappable)
     val projection = map.projection
-    val bearing = map.cameraPosition.bearing
+    val camera = map.cameraPosition
+    val bearing = camera.bearing
+    val near = aroundTouch(projection, camera.zoom)
     val boxes = markers.entries().mapNotNull { (data, marker) ->
-      if (!data.tappable || !marker.isVisible) return@mapNotNull null
+      if (!data.tappable) return@mapNotNull null
+      // From the record alone: everything below is a call into the SDK.
+      if (near != null && !near.contains(data.latitude, data.longitude)) return@mapNotNull null
+      if (!marker.isVisible) return@mapNotNull null
       val (width, height) = (marker.tag as? MarkerTag)?.icon?.let { it.width to it.height } ?: defaultMarkerSize()
       val point = projection.toScreenLocation(marker.position)
       HitBox(
@@ -247,6 +290,40 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     }
     // Nothing of ours under the finger: the SDK hit-tests a slightly larger area than the icon.
     return tapTarget(nearestHit(boxes, touchX, touchY, sdkChoice), sdkChoice, tappable)
+  }
+
+  /**
+   * Where a marker must be for its icon to reach the last touch, or null if that can't be told
+   * (then every marker is tested). Testing a marker takes four calls into the SDK, about 0.1 ms
+   * on an emulator, so a tap on a map of 300 pins took 20 to 40 ms. This takes nine, and leaves
+   * the few pins around the finger to test.
+   */
+  private fun aroundTouch(projection: Projection, zoom: Float): GeoBox? {
+    val reach = iconReach * anchorReach + 1
+    // A box wider than a quarter of the world: its corners no longer say which way round it goes.
+    if (reach * 8 >= 256 * density * 2.0.pow(zoom.toDouble())) return null
+    val corners = listOf(-reach to -reach, reach to -reach, reach to reach, -reach to reach).map { (dx, dy) ->
+      val point = Point((touchX + dx).roundToInt(), (touchY + dy).roundToInt())
+      val coordinate = projection.fromScreenLocation(point)
+      // A point off the map (past a pole, over a tilted map's horizon) comes back as another one.
+      val back = projection.toScreenLocation(coordinate)
+      if (abs(back.x - point.x) > 2 || abs(back.y - point.y) > 2) return null
+      coordinate.latitude to coordinate.longitude
+    }
+    return GeoBox.around(corners)
+  }
+
+  /** Keeps [aroundTouch] wide enough for this marker's anchor. */
+  private fun noteAnchor(data: MarkerRecord) {
+    val x = maxOf(abs(data.anchorX), abs(1 - data.anchorX))
+    val y = maxOf(abs(data.anchorY), abs(1 - data.anchorY))
+    anchorReach = maxOf(anchorReach, x.toFloat(), y.toFloat())
+  }
+
+  /** Sets the icon hit testing reads, and keeps [aroundTouch] wide enough for it. */
+  private fun setIcon(tag: MarkerTag, icon: IconLoader.Icon?) {
+    tag.icon = icon
+    if (icon != null) iconReach = maxOf(iconReach, hypot(icon.width.toFloat(), icon.height.toFloat()))
   }
 
   private fun touchCoordinate(map: GoogleMap): LatLng? =
@@ -386,7 +463,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
     val marker = requireMap().addMarker(options)
       ?: error("GoogleMap.addMarker returned null")
-    marker.tag = MarkerTag(data.id).apply { icon = ready }
+    marker.tag = MarkerTag(data.id).also { setIcon(it, ready) }
+    noteAnchor(data)
     if (data.lookKey() == null || ready != null) show(marker, data) else loadLook(marker, data)
     return marker
   }
@@ -403,6 +481,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     }
     if (previous.anchorX != next.anchorX || previous.anchorY != next.anchorY) {
       marker.setAnchor(next.anchorX.toFloat(), next.anchorY.toFloat())
+      noteAnchor(next)
     }
     if (previous.zIndex != next.zIndex) marker.zIndex = next.zIndex.toFloat()
     if (previous.opacity != next.opacity) marker.alpha = next.opacity.toFloat()
@@ -414,14 +493,14 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val tag = marker.tag as MarkerTag
     if (next.lookKey() == null) {
       marker.setIcon(null)
-      tag.icon = null
+      setIcon(tag, null)
       show(marker, next)
       return
     }
     val ready = readyLook(next)
     if (ready != null) {
       marker.setIcon(ready.descriptor)
-      tag.icon = ready
+      setIcon(tag, ready)
       // It may still be hidden, waiting for an icon that never came: the load sees it's out of
       // date and leaves the marker alone.
       show(marker, next)
@@ -459,7 +538,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       // default pin), on its previous look if it had one.
       if (loaded == null) return@launch
       marker.setIcon(loaded.descriptor)
-      (marker.tag as MarkerTag).icon = loaded
+      setIcon(marker.tag as MarkerTag, loaded)
       show(marker, current)
     }
   }
@@ -467,10 +546,10 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   /** Shows the marker, and plays its appear animation if this is its first time on the map. */
   private fun show(marker: Marker, data: MarkerRecord) {
     val tag = marker.tag as MarkerTag
-    val appearing = !tag.shown
+    // Nothing hides a marker once it is shown, so a look change needs no call into the SDK here.
+    if (tag.shown) return
     tag.shown = true
     marker.isVisible = true
-    if (!appearing) return
     when (data.appearAnimation) {
       // With animations off in the system settings, the animator jumps straight to its end.
       AppearAnimation.POP -> pop(marker, data)
@@ -579,7 +658,7 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     val ready = readyLook(data) ?: return
     if (ready === tag.icon) return
     marker.setIcon(ready.descriptor)
-    tag.icon = ready
+    setIcon(tag, ready)
   }
 
   private fun animatorsEnabled(): Boolean =

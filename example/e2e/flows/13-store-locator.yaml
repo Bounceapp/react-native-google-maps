@@ -39,3 +39,10 @@ name: "Store locator: a tapped pin is selected, its card opens the store, a map 
     visible:
       text: ".*markers:300 selected:-.*"
     timeout: 5000
+# A pin is pressed as the finger lifts, without the SDKs' wait to rule out a double tap: a double
+# tap on a pin selects it (and zooms the map).
+- doubleTapOn: "Store 7(\\. )?"
+- extendedWaitUntil:
+    visible:
+      text: ".*markers:300 selected:s\\d+.*"
+    timeout: 5000

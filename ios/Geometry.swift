@@ -55,6 +55,42 @@ func nearestCandidate<ID: Equatable>(_ candidates: [TapCandidate<ID>], sdkChoice
   return best?.id
 }
 
+/// A latitude/longitude rectangle, for leaving out the markers a tap can't reach before they cost
+/// SDK calls. `west` is greater than `east` when it lies across the antimeridian.
+struct GeoBox {
+  let south: Double
+  let north: Double
+  let west: Double
+  let east: Double
+
+  func contains(latitude: Double, longitude: Double) -> Bool {
+    guard latitude >= south, latitude <= north else { return false }
+    let wrapped = GeoBox.wrap(longitude)
+    return west <= east ? wrapped >= west && wrapped <= east : wrapped >= west || wrapped <= east
+  }
+
+  /// The smallest box around `points`, which must span less than half a turn of longitude: past
+  /// that, points alone don't say which way round the box goes. nil without points.
+  static func around(_ points: [(latitude: Double, longitude: Double)]) -> GeoBox? {
+    let longitudes = points.map { wrap($0.longitude) }
+    guard let south = points.map(\.latitude).min(), let north = points.map(\.latitude).max(),
+      let west = longitudes.min(), let east = longitudes.max()
+    else { return nil }
+    if east - west <= 180 { return GeoBox(south: south, north: north, west: west, east: east) }
+    // The points are on both sides of the antimeridian: the box runs from the western-most of
+    // the eastern ones (positive) round to the eastern-most of the western ones (negative).
+    guard let eastSide = longitudes.filter({ $0 > 0 }).min(), let westSide = longitudes.filter({ $0 <= 0 }).max()
+    else { return nil }
+    return GeoBox(south: south, north: north, west: eastSide, east: westSide)
+  }
+
+  /// Into [-180, 180).
+  private static func wrap(_ longitude: Double) -> Double {
+    let turned = (longitude + 180).truncatingRemainder(dividingBy: 360)
+    return (turned < 0 ? turned + 360 : turned) - 180
+  }
+}
+
 /// The longest side an icon gets when no size is requested, so a mis-sized image can't be huge.
 let maxIntrinsicIconPoints = 256.0
 

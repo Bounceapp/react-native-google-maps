@@ -12,7 +12,7 @@ let package = Package(
     // as localized resources of this package.
     .target(
       name: "RNGoogleMaps", path: ".", exclude: ["GoogleMaps", "scripts"],
-      sources: ["FeatureLayer.swift", "Geometry.swift", "MarkerViewLayout.swift"]),
+      sources: ["FeatureLayer.swift", "Geometry.swift", "MarkerViewLayout.swift", "TapTracker.swift"]),
     .testTarget(name: "RNGoogleMapsTests", dependencies: ["RNGoogleMaps"], path: "Tests"),
   ],
   swiftLanguageModes: [.v6]

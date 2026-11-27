@@ -225,6 +225,27 @@ SDK gives to an untappable marker goes to a tappable one underneath, or else to 
 touched coordinate. Flat markers turn with the map's bearing; tilt is ignored, so on a tilted map a
 flat marker's tap area is approximate.
 
+Reading a marker and projecting it to the screen are calls into the SDK, and testing every marker
+that way took 20 to 40 ms a tap on Android and 50 ms on iOS on a 300-pin map (debug builds,
+emulator and simulator, 2026-11-27; on iOS half of it was asking the map for a new projection per
+marker). So the hit test first leaves out, from the records alone, the markers whose icon can't
+reach the finger: it turns a square around the touch, as wide as the largest icon so far reaches
+from its anchor, into a latitude/longitude box (`GeoBox`, eight projections) and only tests the
+markers inside it. That brought a tap to 2 to 7 ms on Android and 1 to 4 ms on iOS, with the same
+pins picked. When the box can't be trusted (a corner off the map, or a box that is a large part of
+the world at a low zoom), every marker is tested as before.
+
+Both SDKs also hold a tap for about 300 ms, until they know it isn't the first half of a double
+tap, so a selected pin changed visibly late (checked on 2026-11-27 on an Android emulator and the
+iOS simulator: a double tap on a pin zoomed the map without pressing the pin). So the views
+follow the touches themselves (`TapTracker`: one finger, within the touch slop, lifted before a
+long press) and run the hit test above as the finger lifts. If it finds a marker, `onMarkerPress`
+fires then, and the SDK's own callback for that tap, when it comes, is dropped; with no SDK choice
+to fall back on, a full tie goes to the most recently added marker. A double tap on a pin so
+presses it, then zooms, as on web, where Maps JS clicks at once. A tap the hit test puts on no
+marker still waits for the SDK, and `onPress` keeps the SDK's timing: a map tap, unlike a pin's,
+has a double tap to make way for.
+
 ## Platform notes
 
 | | Android | iOS | Web |

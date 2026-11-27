@@ -93,4 +93,34 @@ final class GeometryTests: XCTestCase {
   func testNoCandidateNoMarker() {
     XCTAssertNil(nearestCandidate(candidates([]), sdkChoice: 0))
   }
+
+  func testBoxAroundPointsHoldsWhatLiesBetweenThem() throws {
+    let box = try XCTUnwrap(GeoBox.around([(38.70, -9.20), (38.72, -9.18), (38.74, -9.21), (38.71, -9.23)]))
+    XCTAssertTrue(box.contains(latitude: 38.72, longitude: -9.20))
+    XCTAssertTrue(box.contains(latitude: 38.70, longitude: -9.23))  // edges count as inside
+    XCTAssertFalse(box.contains(latitude: 38.75, longitude: -9.20))
+    XCTAssertFalse(box.contains(latitude: 38.72, longitude: -9.17))
+  }
+
+  func testBoxAcrossTheAntimeridianHoldsBothOfItsSidesAndNothingElse() throws {
+    let box = try XCTUnwrap(GeoBox.around([(10, 179.9), (10, -179.9), (11, -179.8), (11, 179.8)]))
+    XCTAssertTrue(box.contains(latitude: 10.5, longitude: 179.95))
+    XCTAssertTrue(box.contains(latitude: 10.5, longitude: -179.95))
+    XCTAssertTrue(box.contains(latitude: 10.5, longitude: 180))
+    XCTAssertTrue(box.contains(latitude: 10.5, longitude: -180))
+    XCTAssertFalse(box.contains(latitude: 10.5, longitude: 0))
+    XCTAssertFalse(box.contains(latitude: 10.5, longitude: 179))
+    XCTAssertFalse(box.contains(latitude: 10.5, longitude: -179))
+  }
+
+  func testLongitudeGivenPastHalfATurnIsTheSamePlace() throws {
+    let box = try XCTUnwrap(GeoBox.around([(10, -171), (11, -169)]))
+    XCTAssertTrue(box.contains(latitude: 10.5, longitude: 190))
+    XCTAssertTrue(box.contains(latitude: 10.5, longitude: -530))
+    XCTAssertFalse(box.contains(latitude: 10.5, longitude: 170))
+  }
+
+  func testNoPointsNoBox() {
+    XCTAssertNil(GeoBox.around([]))
+  }
 }

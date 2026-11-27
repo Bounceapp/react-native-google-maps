@@ -107,4 +107,30 @@ class MarkerHitTestTest {
     assertNull(tapTarget(hit = null, sdkChoice = "untappable", tappable))
     assertNull(tapTarget(hit = null, sdkChoice = null, tappable))
   }
+
+  @Test fun `a box around points holds what lies between them`() {
+    val box = GeoBox.around(listOf(38.70 to -9.20, 38.72 to -9.18, 38.74 to -9.21, 38.71 to -9.23))
+    assertTrue(box.contains(38.72, -9.20))
+    assertTrue(box.contains(38.70, -9.23)) // edges count as inside
+    assertFalse(box.contains(38.75, -9.20))
+    assertFalse(box.contains(38.72, -9.17))
+  }
+
+  @Test fun `a box across the antimeridian holds both of its sides and nothing else`() {
+    val box = GeoBox.around(listOf(10.0 to 179.9, 10.0 to -179.9, 11.0 to -179.8, 11.0 to 179.8))
+    assertTrue(box.contains(10.5, 179.95))
+    assertTrue(box.contains(10.5, -179.95))
+    assertTrue(box.contains(10.5, 180.0))
+    assertTrue(box.contains(10.5, -180.0))
+    assertFalse(box.contains(10.5, 0.0))
+    assertFalse(box.contains(10.5, 179.0))
+    assertFalse(box.contains(10.5, -179.0))
+  }
+
+  @Test fun `a longitude given past half a turn is the same place`() {
+    val box = GeoBox.around(listOf(10.0 to -171.0, 11.0 to -169.0))
+    assertTrue(box.contains(10.5, 190.0))
+    assertTrue(box.contains(10.5, -530.0))
+    assertFalse(box.contains(10.5, 170.0))
+  }
 }

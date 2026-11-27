@@ -6,15 +6,16 @@ import {
 import { useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { lastAnimation } from './src/lastAnimation';
-import { Button, MapScreen } from './src/MapScreen';
+import { Button } from './src/components/Button';
+import { lastAnimation } from './src/helpers/lastAnimation';
 import type { RootStackParamList } from './src/navigation';
-import { AddressPickerScreen } from './src/useCases/AddressPickerScreen';
-import { DriverRouteScreen } from './src/useCases/DriverRouteScreen';
-import { PickupPointsScreen } from './src/useCases/PickupPointsScreen';
-import { RouteArcScreen } from './src/useCases/RouteArcScreen';
-import { StoreLocatorScreen } from './src/useCases/StoreLocatorScreen';
-import { UserLocationLabelScreen } from './src/useCases/UserLocationLabelScreen';
+import { AddressPickerScreen } from './src/screens/AddressPickerScreen';
+import { DriverRouteScreen } from './src/screens/DriverRouteScreen';
+import { MapScreen } from './src/screens/MapScreen';
+import { PickupPointsScreen } from './src/screens/PickupPointsScreen';
+import { RouteArcScreen } from './src/screens/RouteArcScreen';
+import { StoreLocatorScreen } from './src/screens/StoreLocatorScreen';
+import { UserLocationLabelScreen } from './src/screens/UserLocationLabelScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 

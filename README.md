@@ -345,7 +345,7 @@ pnpm e2e:bench:ios       # bench app on the simulator, one library per build (re
 ```
 
 The example app in [`example/`](example/) has one screen per use case, each a short file in
-[`example/src/useCases/`](example/src/useCases/) to copy from:
+[`example/src/screens/`](example/src/screens/) to copy from:
 
 - **Store locator:** 300 image pins; tap one to select it, then its card to open the store.
 - **Pickup point picker:** pins of two kinds; the selected one gets a distance label above it.

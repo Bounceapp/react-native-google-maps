@@ -8,9 +8,10 @@ import { useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import DOT from '../../assets/pins/user-location.webp';
-import { Button } from '../MapScreen';
-import { LISBON } from '../stores';
-import { Card, CARD_INSET, CENTER_ANCHOR, WEB_MAP } from './shared';
+import { Button } from '../components/Button';
+import { Card, CARD_INSET } from '../components/Card';
+import { CENTER_ANCHOR, WEB_MAP } from '../constants';
+import { LISBON } from '../helpers/stores';
 
 const DOT_SIZE = 28;
 const ZOOM = 15;

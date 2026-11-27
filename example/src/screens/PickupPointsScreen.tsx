@@ -13,8 +13,9 @@ import hotelSelectedPin from '../../assets/pins/point-hotel-selected.webp';
 import hotelPin from '../../assets/pins/point-hotel.webp';
 import otherSelectedPin from '../../assets/pins/point-other-selected.webp';
 import otherPin from '../../assets/pins/point-other.webp';
-import { LISBON } from '../stores';
-import { Card, CARD_INSET, CENTER_ANCHOR, WEB_MAP } from './shared';
+import { Card, CARD_INSET } from '../components/Card';
+import { CENTER_ANCHOR, WEB_MAP } from '../constants';
+import { LISBON } from '../helpers/stores';
 
 const PINS = {
   hotel: hotelPin,

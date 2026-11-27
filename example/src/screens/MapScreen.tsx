@@ -1,6 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import {
   GoogleMap,
   type CircleData,
@@ -12,12 +12,13 @@ import {
   type PolylineData,
 } from '@bounceapp/react-native-google-maps';
 
-import bluePin from '../assets/pins/blue.png';
-import greenPin from '../assets/pins/green.png';
-import orangePin from '../assets/pins/orange.png';
-import { lastAnimation } from './lastAnimation';
-import type { RootStackParamList } from './navigation';
-import { AREA, LISBON, makeStores, RADIUS } from './stores';
+import bluePin from '../../assets/pins/blue.png';
+import greenPin from '../../assets/pins/green.png';
+import orangePin from '../../assets/pins/orange.png';
+import { Button } from '../components/Button';
+import { lastAnimation } from '../helpers/lastAnimation';
+import { AREA, LISBON, makeStores, RADIUS } from '../helpers/stores';
+import type { RootStackParamList } from '../navigation';
 
 const PINS = {
   blue: bluePin,
@@ -422,22 +423,6 @@ function shift<T extends { coordinate: { latitude: number; longitude: number } }
   };
 }
 
-export function Button({
-  title,
-  testID,
-  onPress,
-}: {
-  title: string;
-  testID: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={styles.button}>
-      <Text style={styles.buttonText}>{title}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   map: { flex: 1 },
@@ -453,11 +438,4 @@ const styles = StyleSheet.create({
   },
   status: { fontSize: 12, fontFamily: 'monospace' },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  button: {
-    backgroundColor: '#111827',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  buttonText: { color: 'white', fontWeight: '600' },
 });

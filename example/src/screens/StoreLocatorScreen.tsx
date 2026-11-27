@@ -6,9 +6,10 @@ import { StyleSheet, View } from 'react-native';
 import storeFeaturedPin from '../../assets/pins/store-featured.webp';
 import storeSelectedPin from '../../assets/pins/store-selected.webp';
 import storePin from '../../assets/pins/store.webp';
+import { Card, CARD_INSET } from '../components/Card';
+import { CENTER_ANCHOR, WEB_MAP } from '../constants';
+import { LISBON, makeStores } from '../helpers/stores';
 import type { RootStackParamList } from '../navigation';
-import { LISBON, makeStores } from '../stores';
-import { Card, CARD_INSET, CENTER_ANCHOR, WEB_MAP } from './shared';
 
 const PINS = {
   normal: storePin,

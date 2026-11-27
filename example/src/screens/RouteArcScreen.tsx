@@ -10,8 +10,9 @@ import { StyleSheet, View } from 'react-native';
 
 import addressPin from '../../assets/pins/address.webp';
 import originPin from '../../assets/pins/origin.webp';
-import { Button } from '../MapScreen';
-import { Card, CENTER_ANCHOR, WEB_MAP } from './shared';
+import { Button } from '../components/Button';
+import { Card } from '../components/Card';
+import { CENTER_ANCHOR, WEB_MAP } from '../constants';
 
 const PINS = {
   origin: originPin,

@@ -9,8 +9,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 
 import PIN from '../../assets/pins/address.webp';
-import { LISBON } from '../stores';
-import { Card, CENTER_ANCHOR, WEB_MAP } from './shared';
+import { Card } from '../components/Card';
+import { CENTER_ANCHOR, WEB_MAP } from '../constants';
+import { LISBON } from '../helpers/stores';
 
 const PIN_SIZE = 48;
 const ZOOM = 16;

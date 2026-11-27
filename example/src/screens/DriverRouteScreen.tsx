@@ -10,8 +10,9 @@ import { useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import PIN from '../../assets/pins/address.webp';
-import { Button } from '../MapScreen';
-import { Card, CARD_INSET, CENTER_ANCHOR, WEB_MAP } from './shared';
+import { Button } from '../components/Button';
+import { Card, CARD_INSET } from '../components/Card';
+import { CENTER_ANCHOR, WEB_MAP } from '../constants';
 
 // The pin's tip is at the bottom of the image: the default anchor, bottom centre, puts it on the
 // coordinate.

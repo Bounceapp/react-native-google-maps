@@ -248,7 +248,7 @@ All props and types, with docs, are in [`src/types.ts`](src/types.ts).
 | **Look** | `mapType` (`normal`, `satellite`, `hybrid`, `terrain`), `mapId`, `mapStyle`, `liteMode` (Android), `buildingsEnabled` (native), `compassEnabled` (native) |
 | **Gestures** | `scrollEnabled`, `zoomEnabled`, `rotateEnabled`, `tiltEnabled`, `zoomControlsEnabled`, `zoomControlsPosition` (web), `gestureHandling` (web) |
 | **Location** | `showsUserLocation` (native, needs the location permission) |
-| **Events** | `onMapReady`, `onPress`, `onMarkerPress`, `onCameraMoveStart`, `onCameraIdle` |
+| **Events** | `onMapReady`, `onPress`, `onMarkerPress`, `onMarkerHover` (web), `onCameraMoveStart`, `onCameraIdle` |
 | **Web** | `apiKey`, `mapId`, `language` |
 
 Ref commands, all promises that wait for the map to be ready:
@@ -297,6 +297,7 @@ those today, react-native-maps is the better choice.
 | `padding` | SDK padding | SDK padding | only used by `fitBounds` |
 | `tappable: false` | tap falls through | tap falls through | not clickable |
 | Tap on overlapping markers | the marker whose anchor is nearest the finger, then the higher `zIndex` | same | the marker drawn on top (Maps JS gives the click to the topmost element) |
+| `onMarkerHover` | – (no hover on touch) | – | mouse over a tappable marker, `null` when it leaves |
 | Icon that can't be loaded | marker hidden, or keeps its previous icon | same | image hidden |
 | `liteMode` | ✅ | – | – |
 | `zoomControlsEnabled` | ✅ | – | ✅ |

@@ -232,6 +232,8 @@ export type CameraEvent = {
 };
 
 export type MarkerPressEvent = { id: string };
+/** `id` is null when the mouse leaves the marker. */
+export type MarkerHoverEvent = { id: string | null };
 export type MapPressEvent = { coordinate: LatLng };
 
 export type GoogleMapProps = {
@@ -301,6 +303,12 @@ export type GoogleMapProps = {
    * nearest gets it, then the higher `zIndex`. Web: the marker drawn on top.
    */
   onMarkerPress?: (event: MarkerPressEvent) => void;
+  /**
+   * Web only: the mouse moved onto a tappable marker (its `id`), or off it (`id: null`). Moving
+   * straight onto another marker reports `null`, then its `id`. A hovered marker that is removed
+   * or made untappable reports `null`. Touch doesn't hover.
+   */
+  onMarkerHover?: (event: MarkerHoverEvent) => void;
   /** The camera starts moving. */
   onCameraMoveStart?: (event: { gesture: boolean }) => void;
   /** The camera settles after a move. Fired once per move, not per frame. */

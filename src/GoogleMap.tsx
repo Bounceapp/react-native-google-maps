@@ -53,6 +53,7 @@ type NativeProps = ViewProps &
     | 'onMapReady'
     | 'onPress'
     | 'onMarkerPress'
+    | 'onMarkerHover'
     | 'onCameraMoveStart'
     | 'onCameraIdle'
     | 'gestureHandling'
@@ -92,6 +93,7 @@ export function GoogleMap({
   onMapReady,
   onPress,
   onMarkerPress,
+  onMarkerHover: _onMarkerHover,
   onCameraMoveStart,
   onCameraIdle,
   // Web only.

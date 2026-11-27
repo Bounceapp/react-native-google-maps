@@ -26,10 +26,13 @@ export class WebMarkerLayer {
   >();
   /** The appear animation each marker's content element played, so a change can end it. */
   private appearing = new WeakMap<HTMLElement, Animation>();
+  /** The tappable marker under the mouse, as last reported to `onHover`. */
+  private hovered: string | null = null;
 
   constructor(
     private readonly map: google.maps.Map,
-    private readonly onPress: (id: string) => void
+    private readonly onPress: (id: string) => void,
+    private readonly onHover: (id: string | null) => void = () => {}
   ) {}
 
   apply(upserts: WireMarker[], removes: string[]) {
@@ -47,6 +50,7 @@ export class WebMarkerLayer {
 
   /** Removes every marker at once, fading ones included (the map is going). */
   clear() {
+    this.hovered = null;
     for (const id of [...this.fading.keys()]) this.stopFade(id)!.marker.map = null;
     for (const { marker } of this.markers.values()) marker.map = null;
     this.markers.clear();
@@ -57,6 +61,19 @@ export class WebMarkerLayer {
     marker.addEventListener('gmp-click', () => {
       const current = this.markers.get(data.id)?.data;
       if (current?.tappable) this.onPress(data.id);
+    });
+    // Mouse only: a touch also fires pointer events, and a hover state opened on touchstart
+    // would land before the tap.
+    marker.addEventListener('pointerenter', (event) => {
+      const current = this.markers.get(data.id)?.data;
+      if ((event as PointerEvent).pointerType === 'mouse' && current?.tappable) {
+        this.setHovered(data.id);
+      }
+    });
+    marker.addEventListener('pointerleave', (event) => {
+      if ((event as PointerEvent).pointerType === 'mouse' && this.hovered === data.id) {
+        this.setHovered(null);
+      }
     });
     this.update(marker, data, undefined);
     return marker;
@@ -71,6 +88,7 @@ export class WebMarkerLayer {
     marker.zIndex = data.zIndex;
     marker.title = data.accessibilityLabel ?? '';
     marker.gmpClickable = data.tappable;
+    if (!data.tappable && this.hovered === data.id) this.setHovered(null);
     marker.collisionBehavior =
       COLLISION_BEHAVIORS[(data.collisionBehavior as CollisionBehavior | null) ?? 'required'];
     const hasView = data.iconView.length > 0;
@@ -119,6 +137,7 @@ export class WebMarkerLayer {
     const entry = this.markers.get(id);
     if (!entry) return;
     this.markers.delete(id);
+    if (this.hovered === id) this.setHovered(null);
     const animation =
       entry.data.disappearAnimation === 'fade' ? fadeOut(entry.marker.content) : null;
     if (!animation) {
@@ -136,6 +155,12 @@ export class WebMarkerLayer {
       // Cancelled: the marker was added back or cleared.
       () => {}
     );
+  }
+
+  private setHovered(id: string | null) {
+    if (this.hovered === id) return;
+    this.hovered = id;
+    this.onHover(id);
   }
 
   /** Stops a fade-out and hands the marker back, as it was before the fade. */

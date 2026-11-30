@@ -52,7 +52,10 @@ class FakeMap {
     [...(this.listeners.get(name) ?? [])].forEach((fn) => fn());
   }
 
-  /** Like the real API: only a change makes the map move, and `idle` follows asynchronously. */
+  /**
+   * Like the real API: only a change makes the map move, and `idle` follows asynchronously. Maps
+   * JS ignores a change of about 1e-14 (checked in Chrome) and moves for 1e-13.
+   */
   moveCamera(options: any) {
     const next = {
       center: options.center,
@@ -60,10 +63,30 @@ class FakeMap {
       heading: options.heading,
       tilt: options.tilt,
     };
-    if (JSON.stringify(next) === JSON.stringify(this.camera)) return;
+    const now = this.camera;
+    const tiny = (a: number, b: number) => Math.abs(a - b) < 5e-14;
+    if (
+      tiny(next.center.lat, now.center.lat) &&
+      tiny(next.center.lng, now.center.lng) &&
+      tiny(next.zoom, now.zoom) &&
+      tiny(next.heading, now.heading) &&
+      tiny(next.tilt, now.tilt)
+    )
+      return;
     this.camera = next;
     this.fire('bounds_changed');
     setTimeout(() => this.fire('idle'), 0);
+  }
+
+  setCenter(center: { lat: number; lng: number }) {
+    this.moveCamera({ ...this.camera, center });
+  }
+
+  /** A user's scroll-wheel zoom: unlike a drag, no dragstart. */
+  scrollZoom() {
+    this.camera.zoom += 1;
+    this.fire('bounds_changed');
+    this.fire('idle');
   }
 
   /** A user pan, in Maps JS's event order. */
@@ -87,6 +110,16 @@ class FakeMap {
   getTilt() {
     return this.camera.tilt;
   }
+  /** Vector with a mapId, as the real API reports once a vector map has loaded. */
+  renderingType: string | undefined;
+  getRenderingType() {
+    return this.renderingType ?? (this.options.mapId ? 'VECTOR' : 'RASTER');
+  }
+  /** As Maps JS does once it knows the type, e.g. a mapId map falling back to raster. */
+  setRenderingType(type: string) {
+    this.renderingType = type;
+    this.fire('renderingtype_changed');
+  }
   /** Set while Maps JS still has the bounds of a 0×0 container that has just got its size. */
   staleBounds = false;
 
@@ -106,6 +139,8 @@ class FakeMarker {
     FakeMarker.instances.push(this);
   }
   addEventListener() {}
+  replaceChildren() {}
+  firstElementChild = null;
 }
 
 /** jsdom has no ResizeObserver. */
@@ -130,14 +165,16 @@ beforeEach(() => {
   (globalThis as any).google = {
     maps: {
       Map: FakeMap,
-      marker: { AdvancedMarkerElement: FakeMarker },
+      marker: { AdvancedMarkerElement: FakeMarker, PinElement: class {} },
       ControlPosition: { TOP_LEFT: 1, TOP_RIGHT: 3, LEFT_BOTTOM: 6, RIGHT_BOTTOM: 9 },
+      RenderingType: { RASTER: 'RASTER', VECTOR: 'VECTOR' },
       event: {
         addListenerOnce: (map: FakeMap, name: string, fn: Listener) => {
           const listener = map.addListener(name, () => {
             listener.remove();
             fn();
           });
+          return listener;
         },
       },
     },
@@ -145,6 +182,8 @@ beforeEach(() => {
 });
 
 const CAMERA = { center: { latitude: 38.72, longitude: -9.14 }, zoom: 12 };
+const BOTTOM_64 = { top: 0, right: 0, bottom: 64, left: 0 };
+const BOTTOM_128 = { top: 0, right: 0, bottom: 128, left: 0 };
 
 /** Lets pending promises and the fake's idle timers run. */
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -229,6 +268,86 @@ describe('GoogleMap (web)', () => {
     } finally {
       globalThis.requestAnimationFrame = original;
     }
+  });
+
+  it('animates across the antimeridian the short way round', async () => {
+    const frames: FrameRequestCallback[] = [];
+    const original = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (cb) => frames.push(cb);
+    try {
+      const { ref, map } = await mount({
+        initialCamera: { center: { latitude: 0, longitude: 179.5 }, zoom: 8 },
+      });
+      const animation = ref.current!.animateCamera(
+        { center: { latitude: 0, longitude: -179.5 } },
+        { duration: 1000 }
+      );
+      await settle(); // up to the first frame request
+      frames.shift()!(performance.now() + 500);
+      // Halfway, at the antimeridian, not over Greenwich.
+      expect(Math.abs(map.getCenter().lng())).toBeCloseTo(180, 0);
+      frames.shift()!(performance.now() + 2000);
+      await animation;
+    } finally {
+      globalThis.requestAnimationFrame = original;
+    }
+  });
+
+  it('stops a running animation when a later command moves the camera, like native', async () => {
+    const frames: FrameRequestCallback[] = [];
+    const original = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (cb) => frames.push(cb);
+    try {
+      const { ref, map } = await mount();
+      const first = ref.current!.animateCamera({ zoom: 16 }, { duration: 1000 });
+      await settle(); // up to the first frame request
+      await act(async () => ref.current!.animateCamera({ zoom: 4 }, { duration: 0 }));
+      // Run every frame the first animation asks for, well past its end.
+      const end = performance.now() + 2000;
+      while (frames.length) frames.shift()!(end);
+      // It resolves where the later command left the camera, without moving it any further.
+      await expect(first).resolves.toBeUndefined();
+      expect(map.getZoom()).toBe(4);
+    } finally {
+      globalThis.requestAnimationFrame = original;
+    }
+  });
+
+  it('stops a running animation when the user drags, like Android', async () => {
+    const frames: FrameRequestCallback[] = [];
+    const original = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (cb) => frames.push(cb);
+    try {
+      const { ref, map, onCameraIdle } = await mount();
+      const move = ref.current!.animateCamera({ zoom: 16 }, { duration: 1000 });
+      await settle(); // up to the first frame request
+      await act(async () => map.drag());
+      const dragged = { ...map.camera };
+      const end = performance.now() + 2000;
+      while (frames.length) frames.shift()!(end);
+      // It settles where the drag left the camera, and the move ends as the user's.
+      await expect(move).resolves.toBeUndefined();
+      expect(map.camera).toEqual(dragged);
+      expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+    } finally {
+      globalThis.requestAnimationFrame = original;
+    }
+  });
+
+  it('ends at an animateCamera asked for right after a fitBounds, like native', async () => {
+    const { ref, map } = await mount();
+    await act(async () => {
+      const fit = ref.current!.fitBounds(
+        [
+          { latitude: 0, longitude: -45 },
+          { latitude: 0, longitude: 45 },
+        ],
+        { animated: false }
+      );
+      const move = ref.current!.animateCamera({ zoom: 5 }, { duration: 0 });
+      await Promise.all([fit, move]);
+    });
+    expect(map.getZoom()).toBe(5);
   });
 
   it('fits bounds to the size the container has now, not the one last measured', async () => {
@@ -583,5 +702,176 @@ describe('GoogleMap (web)', () => {
 
     await act(async () => map.drag());
     expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+  });
+
+  it('adds the map padding prop to the padding of an animateCamera that has one', async () => {
+    const { ref, map } = await mount({ padding: BOTTOM_64 });
+    await act(async () =>
+      ref.current!.animateCamera(
+        { center: { latitude: 0, longitude: 0 }, zoom: 0 },
+        { duration: 0, padding: BOTTOM_64 }
+      )
+    );
+    expect(map.camera.center.lat).toBeCloseTo(-66.51, 2);
+    expect(map.camera.center.lng).toBeCloseTo(0, 2);
+  });
+
+  it('shifts an animateCamera without padding by the map padding prop, like native', async () => {
+    const { ref, map } = await mount({ padding: BOTTOM_64 });
+    await act(async () =>
+      ref.current!.animateCamera(
+        { center: { latitude: 0, longitude: 0 }, zoom: 0 },
+        { duration: 0 }
+      )
+    );
+    expect(map.camera.center.lat).toBeCloseTo(-40.98, 2);
+    expect(map.camera.center.lng).toBeCloseTo(0, 2);
+  });
+
+  it("keeps the target when a map with padding moves without a centre, as native's padding does", async () => {
+    const { ref, map } = await mount({ padding: BOTTOM_128 });
+    await act(async () => ref.current!.animateCamera({ zoom: 13 }, { duration: 0 }));
+    await act(async () => ref.current!.animateCamera({ zoom: 14 }, { duration: 0 }));
+    expect(map.camera.zoom).toBe(14);
+    const { center } = await ref.current!.getCamera();
+    expect(center.latitude).toBeCloseTo(CAMERA.center.latitude, 6);
+    expect(center.longitude).toBeCloseTo(CAMERA.center.longitude, 6);
+  });
+
+  it('puts the initial camera in the middle of the view minus the padding prop', async () => {
+    const { ref, map } = await mount({ padding: BOTTOM_128 });
+    expect(map.options.center.lat).toBeLessThan(CAMERA.center.latitude);
+    const { center } = await ref.current!.getCamera();
+    expect(center.latitude).toBeCloseTo(CAMERA.center.latitude, 6);
+    expect(center.longitude).toBeCloseTo(CAMERA.center.longitude, 6);
+  });
+
+  it("reports the padded target, so feeding the camera back in doesn't move a map with padding", async () => {
+    const { ref, map, onCameraIdle } = await mount({ padding: BOTTOM_128 });
+    const target = { latitude: 10, longitude: 20 };
+    await act(async () => ref.current!.animateCamera({ center: target, zoom: 4 }, { duration: 0 }));
+    await settle();
+    const { camera } = onCameraIdle.mock.lastCall[0];
+    expect(camera.center.latitude).toBeCloseTo(target.latitude, 6);
+    expect(camera.center.longitude).toBeCloseTo(target.longitude, 6);
+
+    const shown = { ...map.camera.center };
+    for (let i = 0; i < 3; i++) {
+      const { center } = await ref.current!.getCamera();
+      await act(async () => ref.current!.animateCamera({ center }, { duration: 0 }));
+    }
+    expect(map.camera.center.lat).toBeCloseTo(shown.lat, 6);
+    expect(map.camera.center.lng).toBeCloseTo(shown.lng, 6);
+  });
+
+  it('reports the next gesture as one after the camera is fed back into a map with padding', async () => {
+    // Re-padding CAMERA's target at zoom 12 is 2 ulps off in latitude, a move Maps JS ignores
+    // there (checked in Chrome), so no idle would follow it.
+    const onCameraMoveStart = jest.fn();
+    const { ref, map, onCameraIdle } = await mount({ padding: BOTTOM_128, onCameraMoveStart });
+    const camera = await ref.current!.getCamera();
+    await act(async () => ref.current!.animateCamera(camera, { duration: 0 }));
+    await settle();
+
+    await act(async () => map.scrollZoom());
+    expect(onCameraMoveStart).toHaveBeenLastCalledWith({ gesture: true });
+    expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+  });
+
+  it('keeps a fitBounds without padding within maxZoom', async () => {
+    const { ref, map } = await mount({ maxZoom: 16 });
+    await act(async () =>
+      ref.current!.fitBounds([{ latitude: 10, longitude: 20 }], { animated: false })
+    );
+    expect(map.camera.zoom).toBe(16);
+  });
+
+  it('keeps a fitBounds without padding within minZoom', async () => {
+    const { ref, map } = await mount({ minZoom: 3 });
+    const world = [
+      { latitude: -60, longitude: -170 },
+      { latitude: 60, longitude: 170 },
+    ];
+    await act(async () => ref.current!.fitBounds(world, { animated: false }));
+    expect(map.camera.zoom).toBe(3);
+  });
+
+  it("keeps the current centre when animateCamera has padding but no centre, so calls don't drift", async () => {
+    const { ref, map } = await mount();
+    const padding = BOTTOM_128;
+    await act(async () => ref.current!.animateCamera({ zoom: 13 }, { duration: 0, padding }));
+    await act(async () => ref.current!.animateCamera({ zoom: 14 }, { duration: 0, padding }));
+    expect(map.camera.center.lat).toBeCloseTo(CAMERA.center.latitude, 6);
+    expect(map.camera.center.lng).toBeCloseTo(CAMERA.center.longitude, 6);
+    expect(map.camera.zoom).toBe(14);
+  });
+
+  it('keeps zoom 22, which Maps JS shows, in a padded animateCamera', async () => {
+    const { ref, map } = await mount();
+    await act(async () =>
+      ref.current!.animateCamera(
+        { center: { latitude: 0, longitude: 0 }, zoom: 22 },
+        { duration: 0, padding: BOTTOM_128 }
+      )
+    );
+    expect(map.camera.zoom).toBe(22);
+  });
+
+  it("shifts a raster map's centre north-up, as it ignores the bearing", async () => {
+    const { ref, map } = await mount();
+    await act(async () =>
+      ref.current!.animateCamera(
+        { center: { latitude: 0, longitude: 0 }, zoom: 0, bearing: 90 },
+        { duration: 0, padding: BOTTOM_128 }
+      )
+    );
+    expect(map.camera.center.lat).toBeCloseTo(-66.51, 2);
+    expect(map.camera.center.lng).toBeCloseTo(0, 2);
+  });
+
+  it('turns the shift with the bearing on a vector map', async () => {
+    const { ref, map } = await mount({ mapId: 'vector' });
+    await act(async () =>
+      ref.current!.animateCamera(
+        { center: { latitude: 0, longitude: 0 }, zoom: 0, bearing: 90 },
+        { duration: 0, padding: BOTTOM_128 }
+      )
+    );
+    expect(map.camera.center.lat).toBeCloseTo(0, 2);
+    expect(map.camera.center.lng).toBeCloseTo(-90, 2);
+  });
+
+  it('shifts the initial camera of a mapId map that falls back to raster north-up', async () => {
+    const initialCamera = { ...CAMERA, bearing: 90 };
+    const { ref, map } = await mount({ mapId: 'vector', initialCamera, padding: BOTTOM_128 });
+    // Shifted with the bearing while the type is unknown.
+    expect(map.options.center.lat).toBeCloseTo(CAMERA.center.latitude, 6);
+    await act(async () => map.setRenderingType('RASTER'));
+    expect(map.camera.center.lat).toBeLessThan(CAMERA.center.latitude);
+    expect(map.camera.center.lng).toBeCloseTo(CAMERA.center.longitude, 6);
+    const { center } = await ref.current!.getCamera();
+    expect(center.latitude).toBeCloseTo(CAMERA.center.latitude, 6);
+    expect(center.longitude).toBeCloseTo(CAMERA.center.longitude, 6);
+  });
+
+  it("doesn't move a map with a mapId that falls back to raster after the user moved it", async () => {
+    const initialCamera = { ...CAMERA, bearing: 90 };
+    const { map } = await mount({ mapId: 'vector', initialCamera, padding: BOTTOM_128 });
+    map.drag();
+    const dragged = { ...map.camera.center };
+    await act(async () => map.setRenderingType('RASTER'));
+    expect(map.camera.center).toEqual(dragged);
+  });
+
+  it('shifts the centre at the zoom the map will show, within maxZoom', async () => {
+    const { ref, map } = await mount({ maxZoom: 1 });
+    await act(async () =>
+      ref.current!.animateCamera(
+        { center: { latitude: 0, longitude: 0 }, zoom: 3 },
+        { duration: 0, padding: BOTTOM_128 }
+      )
+    );
+    expect(map.camera.zoom).toBe(1);
+    expect(map.camera.center.lat).toBeCloseTo(-40.98, 2);
   });
 });

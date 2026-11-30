@@ -16,13 +16,26 @@ class FakeAdvancedMarker extends EventTarget {
   title = '';
   gmpClickable = true;
   collisionBehavior: string | undefined;
-  content: HTMLElement | null = null;
+  private readonly host = document.createElement('div');
   constructor(options: { map: unknown }) {
     super();
     this.map = options.map;
     created.push(this);
   }
+  replaceChildren(...nodes: Node[]) {
+    this.host.replaceChildren(...nodes);
+  }
+  get firstElementChild() {
+    return this.host.firstElementChild;
+  }
+  /** The element the marker shows, for assertions. */
+  get content() {
+    return this.host.firstElementChild as HTMLElement | null;
+  }
 }
+/** Maps JS's PinElement is a custom element (`<gmp-pin>`). */
+class FakePin extends HTMLElement {}
+customElements.define('fake-pin', FakePin);
 class FakeShape {
   options: Record<string, unknown>;
   constructor(options: Record<string, unknown>) {
@@ -60,7 +73,7 @@ beforeEach(() => {
           public y: number
         ) {}
       },
-      marker: { AdvancedMarkerElement: FakeAdvancedMarker },
+      marker: { AdvancedMarkerElement: FakeAdvancedMarker, PinElement: FakePin },
       event: { clearInstanceListeners: jest.fn() },
     },
   };
@@ -100,6 +113,22 @@ describe('WebMarkerLayer (advanced markers)', () => {
     expect(img.width).toBe(20);
     // Content is anchored at its bottom centre by the API; (0.5, 0.5) moves it down by half its height.
     expect(img.style.transform).toBe('translate(0px, 15px) rotate(0deg)');
+  });
+
+  it('styles the default pin of a marker without an icon', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire({ icon: null, opacity: 0.3, rotation: 90 })], []);
+    const pin = created[0].content;
+    expect(pin).toBeInstanceOf(FakePin);
+    expect(pin!.style.opacity).toBe('0.3');
+    expect(pin!.style.transform).toBe('translate(0px, 0px) rotate(90deg)');
+  });
+
+  it('swaps an icon for the default pin when the icon goes', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire()], []);
+    layer.apply([wire({ icon: null })], []);
+    expect(created[0].content).toBeInstanceOf(FakePin);
   });
 
   it('reports presses by id and respects tappable', () => {
@@ -252,6 +281,14 @@ describe('WebMarkerLayer fade-out', () => {
     animations[0].finish();
     await settle();
     expect(created[0].map).toBeNull();
+  });
+
+  it('fades out the default pin of a marker without an icon', () => {
+    const layer = new WebMarkerLayer(map, jest.fn());
+    layer.apply([wire({ icon: null, disappearAnimation: 'fade' })], []);
+    layer.apply([], ['a']);
+    expect(animations).toHaveLength(1);
+    expect(created[0].map).toBe(map);
   });
 
   it('takes no presses while fading', () => {

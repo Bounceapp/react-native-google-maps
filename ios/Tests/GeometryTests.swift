@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 @testable import RNGoogleMaps
 
@@ -92,5 +93,49 @@ final class GeometryTests: XCTestCase {
 
   func testNoCandidateNoMarker() {
     XCTAssertNil(nearestCandidate(candidates([]), sdkChoice: 0))
+  }
+
+  // The same cases as padCenter in src/__tests__/fitBounds.test.ts.
+
+  private func bottom128(zoom: Double, bearing: Double) -> CLLocationCoordinate2D {
+    padCenter(CLLocationCoordinate2D(latitude: 0, longitude: 0), zoom: zoom, bearing: bearing, insets: (0, 0, 128, 0))
+  }
+
+  func testCoveringTheBottomMovesTheTargetSouth() {
+    let target = bottom128(zoom: 0, bearing: 0)
+    XCTAssertEqual(target.latitude, -66.51, accuracy: 0.01)
+    XCTAssertEqual(target.longitude, 0, accuracy: 0.01)
+  }
+
+  func testTheShiftIsSmallerAtAHigherZoom() {
+    XCTAssertEqual(bottom128(zoom: 1, bearing: 0).latitude, -40.98, accuracy: 0.01)
+    XCTAssertEqual(bottom128(zoom: 2, bearing: 0).latitude, -21.94, accuracy: 0.01)
+  }
+
+  func testTheShiftFollowsTheScreenSoABearingOf90MovesTheTargetWest() {
+    let target = bottom128(zoom: 0, bearing: 90)
+    XCTAssertEqual(target.latitude, 0, accuracy: 0.01)
+    XCTAssertEqual(target.longitude, -90, accuracy: 0.01)
+  }
+
+  func testTheSameInsetOnEveryEdgeLeavesTheCentreAlone() {
+    let center = CLLocationCoordinate2D(latitude: 38.72, longitude: -9.14)
+    let target = padCenter(center, zoom: 12, bearing: 30, insets: (40, 40, 40, 40))
+    XCTAssertEqual(target.latitude, 38.72, accuracy: 1e-9)
+    XCTAssertEqual(target.longitude, -9.14, accuracy: 1e-9)
+  }
+
+  func testAShiftPastAPoleStopsAtTheMercatorLimit() {
+    let center = CLLocationCoordinate2D(latitude: 80, longitude: 0)
+    let target = padCenter(center, zoom: 0, bearing: 0, insets: (256, 0, 0, 0))
+    XCTAssertEqual(target.latitude, 85.0511, accuracy: 1e-4)
+    XCTAssertEqual(target.longitude, 0, accuracy: 1e-4)
+  }
+
+  func testAShiftAcrossTheAntimeridianWrapsTheLongitude() {
+    let center = CLLocationCoordinate2D(latitude: 0, longitude: 179)
+    let target = padCenter(center, zoom: 0, bearing: 0, insets: (0, 128, 0, 0))
+    XCTAssertEqual(target.latitude, 0, accuracy: 1e-4)
+    XCTAssertEqual(target.longitude, -91, accuracy: 1e-4)
   }
 }

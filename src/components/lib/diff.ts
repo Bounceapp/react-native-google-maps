@@ -31,7 +31,7 @@ export class Differ<Source extends Identified, Wire extends Identified> {
         console.warn(`react-native-google-maps: duplicate id "${item.id}"; the last one wins.`);
       }
       let wire = this.converted.get(item);
-      if (__DEV__ && wire && !this.warnedInPlace && !isEqual(wire, this.toWire(item))) {
+      if (__DEV__ && wire && !this.warnedInPlace && !isDeepEqual(wire, this.toWire(item))) {
         this.warnedInPlace = true;
         console.warn(
           `react-native-google-maps: item "${item.id}" was changed in place, so the change is not sent. Pass a new object instead.`
@@ -46,7 +46,7 @@ export class Differ<Source extends Identified, Wire extends Identified> {
 
     for (const [id, wire] of nextSent) {
       const previous = this.sent.get(id);
-      if (previous === undefined || previous === UNKNOWN || !isEqual(previous, wire)) {
+      if (previous === undefined || previous === UNKNOWN || !isDeepEqual(previous, wire)) {
         upserts.push(wire);
       }
     }
@@ -73,7 +73,7 @@ export class Differ<Source extends Identified, Wire extends Identified> {
   }
 }
 
-export function isEqual(a: unknown, b: unknown): boolean {
+export function isDeepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
@@ -81,7 +81,7 @@ export function isEqual(a: unknown, b: unknown): boolean {
   if (Array.isArray(a)) {
     const other = b as unknown[];
     if (a.length !== other.length) return false;
-    for (let i = 0; i < a.length; i++) if (!isEqual(a[i], other[i])) return false;
+    for (let i = 0; i < a.length; i++) if (!isDeepEqual(a[i], other[i])) return false;
     return true;
   }
 
@@ -89,7 +89,7 @@ export function isEqual(a: unknown, b: unknown): boolean {
   const bObject = b as Record<string, unknown>;
   if (aKeys.length !== Object.keys(bObject).length) return false;
   for (const key of aKeys) {
-    if (!isEqual((a as Record<string, unknown>)[key], bObject[key])) return false;
+    if (!isDeepEqual((a as Record<string, unknown>)[key], bObject[key])) return false;
   }
   return true;
 }

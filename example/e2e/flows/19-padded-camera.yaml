@@ -1,0 +1,28 @@
+appId: ${APP_ID}
+name: A padded animateCamera puts its centre in the middle of the view minus the padding
+---
+- runFlow: ../subflows/open-map.yaml
+# Each move has 200 dp of bottom padding, so the target lands 100 dp south of the centre, if the
+# shift is worked out at the zoom the map shows. Zoom 0 is below every map's floor: 2, or 3 on
+# Android views that only show that much (minZoomLevel still says 2). This one animates.
+- tapOn:
+    id: padded-out
+- extendedWaitUntil:
+    visible:
+      text: ".*padded:100@[23]\\.00.*"
+    timeout: 5000
+# The same move without the padding option: only the map's padding prop applies, so the target
+# lands on the centre itself. Android must clamp the zoom for the prop too.
+- tapOn:
+    id: prop-out
+- extendedWaitUntil:
+    visible:
+      text: ".*padded:0@[23]\\.00.*"
+    timeout: 5000
+# Zoom 25 is above every map's top limit. This one jumps.
+- tapOn:
+    id: padded-in
+- extendedWaitUntil:
+    visible:
+      text: ".*padded:100@2[0-2]\\.\\d\\d.*"
+    timeout: 5000

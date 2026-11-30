@@ -40,8 +40,9 @@ public class RNGoogleMapsModule: Module {
       AsyncFunction("applyCircles") { (view: RNGoogleMapsView, diff: CircleDiffRecord) in
         MainActor.assumeIsolated { view.applyCircles(diff) }
       }.runOnQueue(.main)
-      AsyncFunction("animateCamera") { (view: RNGoogleMapsView, camera: CameraRecord, duration: Double, promise: Promise) in
-        MainActor.assumeIsolated { view.animateCamera(camera, duration: duration, promise: promise) }
+      AsyncFunction("animateCamera") {
+        (view: RNGoogleMapsView, camera: CameraRecord, duration: Double, padding: InsetsRecord?, promise: Promise) in
+        MainActor.assumeIsolated { view.animateCamera(camera, duration: duration, padding: padding, promise: promise) }
       }.runOnQueue(.main)
       AsyncFunction("getCamera") { (view: RNGoogleMapsView) in
         try MainActor.assumeIsolated { try view.getCamera() }.dictionary

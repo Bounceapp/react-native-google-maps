@@ -37,7 +37,7 @@ Maps and clustering are out of scope until a consumer needs them.
   onCameraIdle={({ camera, bounds, gesture }) => …}
 />
 
-mapRef.current.animateCamera({ center, zoom }, { duration })
+mapRef.current.animateCamera({ center, zoom }, { duration, padding })
 mapRef.current.fitBounds(coordinates, { padding, animated })
 mapRef.current.getCamera() / getBounds()
 ```
@@ -107,6 +107,63 @@ the native view after the JS commit, so even layout effects can run too early.
 layout, so the views check the size themselves. On web, Maps JS also fires `idle` and camera
 events in a 0×0 container; those are dropped until the container has a size. The event carries
 the size, because `fitBounds` does its maths in JS.
+
+`fitBounds` works out the zoom in JS (`components/lib/fitBounds.ts`, Web Mercator, 256 px
+tiles), since it needs the map's size, then moves to the centre of the coordinates with its
+insets as the move's padding. A padded move puts its `center` in the middle of the view minus that
+padding, so `fitBounds` and `animateCamera` with `padding` share one shift. It is rotated by the
+bearing the map will show and ignores tilt. Only a `center` the caller gives is shifted: the
+current target is already shifted, so shifting it again would move the map on every call.
+
+On native, the shift is done by the native view (`CameraPadding.kt`, `Geometry.swift`), which
+already fills a move's missing `zoom` and `bearing` from the current camera. Doing it there reads
+the camera as the move starts, so nothing can change it in between and a move is still one call,
+and it clamps the zoom to the map's own limits and the zoom props: the shift must be worked out at
+the zoom the SDK will show. The SDKs already offset the target by the map's `padding` prop, so only
+the move's padding shifts it. `fitBounds` doesn't clamp its zoom: the move does, on every platform.
+It only caps a single point, which fits at any zoom, at 22.
+
+Android's `minZoomLevel` can't be trusted for this. It says 2, but some views show no less than 3,
+depending on their size and density (on a Pixel emulator: 3 at 411×813 dp, 2 at 274×501 dp), and
+the SDK raises a zoom about the view's centre, not the padded one: a padded move asked below that
+floor landed 270 dp from the centre instead of 100 for 200 dp of padding. The map's own `padding`
+prop has the same problem, so every move given padding (`fitBounds` always is), and every move on
+a map with a `padding` prop, has its zoom clamped, even when no padding shifts the target. No API
+reports the floor, so before a padded move below `floorBound` the view asks for zoom 0 and reads the zoom the SDK shows instead,
+then puts the camera back, in the same main-thread task (`zoomFloor`). The bound is
+`minZoomLevel + 3`, raised for a view so large that one more than the zoom whose world spans its
+longest side, in pixels, is higher. Moves further in skip the probe, so most moves don't pay for
+it. Measuring it once doesn't work: it follows the view's size, and reads 2 until the map has
+drawn. The probe's move-start is the padded move's own, and the SDK reports one idle, after the
+move. On iOS, `minZoom` is the zoom the map shows (2 on an iPhone 17 Pro simulator).
+`19-padded-camera.yaml` checks a padded move at both ends.
+
+On web, the same maths runs in JS (`padCenter`). Maps JS has no padding, so the component keeps
+the camera's target in the middle of the view minus the map's `padding` prop, as the SDKs do: the
+initial camera and every move are shifted (a move without a `center` keeps the current target
+there through a new zoom or bearing), and the camera it reports is shifted back (`readCamera`), so
+passing `getCamera()` back to `animateCamera` doesn't move the map. A move's own padding adds to
+the prop's. Changing the prop doesn't move the map: the target it reports changes instead. Every
+zoom is clamped to `minZoom`/`maxZoom` and to 0–22 (what Maps JS clamps to), padded or
+not. A raster map ignores `bearing`, so the shift is north-up there.
+
+An animated move resolves once the camera has arrived, so `getCamera` then reads the target. Android
+resolves from the SDK's `onFinish`, and web from its own last animation frame. On web, a later
+move or a drag stops the animation, as on Android: the drag's move is then reported as a gesture.
+Moves take their turn in the order they were called, so `fitBounds` awaits the map once, as
+`animateCamera` does. On iOS, the
+`CATransaction` completion is too early: it fires when Core Animation's timing ends, before the SDK
+has drawn the last frames, and `mapView.camera` still reads short of the target (4.54 for 4.5).
+So it resolves the move only if `mapView.camera` already reads the target. Otherwise it arms the
+move, which resolves on the next `idleAt` (about 35 ms later), or after 500 ms if none comes: after
+an interrupted animation the idle can be over a second late. An idle before the completion is the
+previous move's, and doesn't count. `03-camera.yaml` checks it. Web animates longitude the short
+way round, as the SDKs do: a padded target can cross the antimeridian, where all three platforms
+wrap it to [-180, 180).
+
+A later command replaces a running animation on every platform: the SDKs cancel theirs, and on web
+each frame of the JS animation first checks that no later move has started, and stops if one has.
+The replaced move resolves, and only the latest move lowers the flag that marks programmatic moves.
 
 Unmounting rejects pending and later ref commands, and any running camera animation, with "the
 map was unmounted" rather than leaving them hanging.

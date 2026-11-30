@@ -15,6 +15,7 @@ import type {
   Camera,
   CameraEvent,
   CircleData,
+  EdgeInsets,
   GoogleMapProps,
   GoogleMapRef,
   MapPressEvent,
@@ -24,7 +25,7 @@ import type {
   PolylineData,
 } from '../types';
 import { Differ, isEmptyDiff } from './lib/diff';
-import { fitBounds } from './lib/fitBounds';
+import { fitBounds, toInsets } from './lib/fitBounds';
 import { warnIfUnknownMapType } from './lib/mapType';
 import { Ready } from './lib/ready';
 import {
@@ -76,7 +77,15 @@ type NativeMethods = {
   applyPolylines: (diff: WireDiff<WirePolyline>) => Promise<void>;
   applyPolygons: (diff: WireDiff<WirePolygon>) => Promise<void>;
   applyCircles: (diff: WireDiff<WireCircle>) => Promise<void>;
-  animateCamera: (camera: Partial<Camera>, duration: number) => Promise<void>;
+  /**
+   * With `padding`, native puts the camera's target in the middle of the view minus it, at the
+   * zoom the map will show and its bearing, read when the move starts.
+   */
+  animateCamera: (
+    camera: Partial<Camera>,
+    duration: number,
+    padding: EdgeInsets | null
+  ) => Promise<void>;
   getCamera: () => Promise<Required<Camera>>;
   getBounds: () => Promise<Bounds>;
 };
@@ -178,25 +187,29 @@ export function GoogleMap({
   useImperativeHandle(
     ref,
     (): GoogleMapRef => ({
-      animateCamera: async (camera, options) =>
-        (await whenReady()).animateCamera(camera, options?.duration ?? -1),
+      animateCamera: async (camera, options) => {
+        const map = await whenReady();
+        // Without a centre, the target stays put, so repeated calls don't drift.
+        const padding =
+          options?.padding !== undefined && camera.center ? toInsets(options.padding) : null;
+        return map.animateCamera(camera, options?.duration ?? -1, padding);
+      },
       fitBounds: async (coordinates, options) => {
         // The fit depends on the map's size, which is only known once it is laid out.
         const map = await whenReady();
-        const { padding, minZoom, maxZoom } = latest.current.props;
+        const insets = toInsets(options?.padding);
         const camera = fitBounds({
           coordinates,
           size: size.current,
-          insets: toInsets(options?.padding),
-          mapPadding: padding,
-          sdkAppliesPadding: true,
-          minZoom,
-          maxZoom,
+          insets,
+          mapPadding: latest.current.props.padding,
         });
         if (!camera) return;
+        // The SDK centres inside the map's padding; native shifts the centre by the insets.
         await map.animateCamera(
           { ...camera, bearing: 0, tilt: 0 },
-          options?.animated === false ? 0 : -1
+          options?.animated === false ? 0 : -1,
+          insets
         );
       },
       getCamera: async () => (await whenReady()).getCamera(),
@@ -233,12 +246,6 @@ export function GoogleMap({
 function native(ref: { current: NativeMethods | null }): NativeMethods {
   if (!ref.current) throw new Error('react-native-google-maps: the map is not mounted');
   return ref.current;
-}
-
-function toInsets(padding: number | GoogleMapProps['padding'] | undefined) {
-  if (typeof padding === 'number')
-    return { top: padding, right: padding, bottom: padding, left: padding };
-  return padding ?? { top: 0, right: 0, bottom: 0, left: 0 };
 }
 
 function warn(error: unknown) {

@@ -3,10 +3,12 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type
 import { View, type LayoutChangeEvent } from 'react-native';
 
 import type {
+  AnimateCameraOptions,
   Bounds,
   Camera,
   CameraEvent,
   CircleData,
+  EdgeInsets,
   GoogleMapProps,
   GoogleMapRef,
   MapType,
@@ -14,8 +16,16 @@ import type {
   PolygonData,
   PolylineData,
 } from '../types';
-import { Differ, isEqual } from './lib/diff';
-import { fitBounds } from './lib/fitBounds';
+import { Differ } from './lib/diff';
+import {
+  clampWebZoom,
+  fitBounds,
+  isZeroInsets,
+  padCenter,
+  addInsets,
+  toInsets,
+  unpadCenter,
+} from './lib/fitBounds';
 import { warnIfUnknownMapType } from './lib/mapType';
 import { Ready, unmountedError } from './lib/ready';
 import {
@@ -85,11 +95,29 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   const moving = useRef(false);
   // Lowers apiMove on the idle after the latest programmatic move; one at a time.
   const lowerApiMove = useRef<google.maps.MapsEventListener | null>(null);
+  // Counts programmatic moves: an animation stops once a later move has started, as on native.
+  const moveCount = useRef(0);
   // The container's size at the last idle, whether the move in progress is a user's, and whether
   // the user is dragging the map (a drag is a gesture whatever the size).
   const idleSize = useRef({ width: 0, height: 0 });
   const gesture = useRef(false);
   const dragging = useRef(false);
+
+  /**
+   * Leaves `apiMove` up until the idle after the latest programmatic move. An idle at 0×0 isn't
+   * reported, so it waits for the next. A later move replaces the wait, so moves made at 0×0
+   * don't pile up listeners.
+   */
+  const lowerApiMoveOnIdle = (instance: google.maps.Map) => {
+    lowerApiMove.current?.remove();
+    const lower = instance.addListener('idle', () => {
+      if (!coversArea(instance)) return;
+      lower.remove();
+      lowerApiMove.current = null;
+      apiMove.current = false;
+    });
+    lowerApiMove.current = lower;
+  };
 
   const syncMarkers = () => {
     if (!markerLayer.current || !markerDiffer.current) return;
@@ -157,8 +185,14 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
 
     load(p.apiKey, p.language).then(([{ Map }]) => {
       if (cancelled || !container.current) return;
+      // The initial target, like any other, goes in the middle of the view minus the padding prop.
+      // The rendering type isn't known yet: only a map with a mapId can be a rotating vector map,
+      // so shift with the bearing then, and fix it below if the map turns out raster.
+      const zoom = clampWebZoom(p.initialCamera.zoom, p.minZoom, p.maxZoom);
+      const bearing = p.mapId ? (p.initialCamera.bearing ?? 0) : 0;
+      const padding = toInsets(p.padding);
       const instance = new Map(container.current, {
-        center: toGoogle(p.initialCamera.center),
+        center: toGoogle(padCenter(p.initialCamera.center, zoom, bearing, padding)),
         zoom: p.initialCamera.zoom,
         heading: p.initialCamera.bearing ?? 0,
         tilt: p.initialCamera.tilt ?? 0,
@@ -169,6 +203,20 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
         ...dynamicOptions(p),
       });
       map.current = instance;
+      // A map with a mapId falls back to raster without WebGL 2, and a raster map stays north-up:
+      // shift the initial target again north-up, unless the user or a call has moved the map.
+      if (bearing % 360 !== 0 && !isZeroInsets(padding)) {
+        const moves = moveCount.current;
+        listeners.push(
+          google.maps.event.addListenerOnce(instance, 'renderingtype_changed', () => {
+            if (instance.getRenderingType() !== google.maps.RenderingType.RASTER) return;
+            if (moveCount.current !== moves) return;
+            apiMove.current = true;
+            lowerApiMoveOnIdle(instance);
+            instance.setCenter(toGoogle(padCenter(p.initialCamera.center, zoom, 0, padding)));
+          })
+        );
+      }
       markerLayer.current = new WebMarkerLayer(
         instance,
         (id) => latest.current.onMarkerPress?.({ id }),
@@ -216,16 +264,26 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
         }),
         // A drag can start before a resize's move ends, or after the size changed with no idle
         // (a screen shown again): it joins that move, which then ends as the user's.
+        // A drag also stops a running animation, as on Android, which would otherwise pull the
+        // map back under the finger every frame, and the move ends as the user's.
         instance.addListener('dragstart', () => {
           dragging.current = true;
           gesture.current = true;
+          moveCount.current++;
+          lowerApiMove.current?.remove();
+          lowerApiMove.current = null;
+          apiMove.current = false;
         }),
         instance.addListener('dragend', () => {
           dragging.current = false;
         }),
         instance.addListener('idle', () => {
           if (!coversArea(instance)) return;
-          const event = cameraEvent(instance, gesture.current && !apiMove.current);
+          const event = cameraEvent(
+            instance,
+            toInsets(latest.current.padding),
+            gesture.current && !apiMove.current
+          );
           moving.current = false;
           idleSize.current = measure();
           if (!event) return;
@@ -290,66 +348,88 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   };
 
   useImperativeHandle(ref, (): GoogleMapRef => {
-    const animate = async (camera: Partial<Camera>, duration?: number) => {
-      const instance = await currentMap();
+    // Takes its move number before any await, so moves keep the order they were asked in.
+    const animateOn = async (
+      instance: google.maps.Map,
+      camera: Partial<Camera>,
+      options?: AnimateCameraOptions
+    ) => {
+      const move = ++moveCount.current;
+      const replaced = () => moveCount.current !== move;
+      const { minZoom, maxZoom } = latest.current;
+      // The shift must be worked out at the zoom the map will show.
+      if (camera.zoom !== undefined)
+        camera = { ...camera, zoom: clampWebZoom(camera.zoom, minZoom, maxZoom) };
+      // Maps JS has no padding. As the native SDKs do with theirs, the camera's target sits in the
+      // middle of the view minus the map's `padding` prop, through every move. The move's own
+      // padding only adds to it with a centre: without one, the target stays put, so calls don't
+      // drift.
+      const mapPadding = toInsets(latest.current.padding);
+      const padding = camera.center
+        ? addInsets(toInsets(options?.padding), mapPadding)
+        : mapPadding;
+      if (!isZeroInsets(padding)) {
+        const current = readCamera(instance, mapPadding);
+        const zoom = camera.zoom ?? current.zoom;
+        const bearing = shownBearing(instance, camera.bearing ?? current.bearing);
+        // Re-padding an unchanged target would only add rounding noise, and a move.
+        if (
+          camera.center ||
+          zoom !== current.zoom ||
+          bearing !== shownBearing(instance, current.bearing)
+        )
+          camera = {
+            ...camera,
+            center: padCenter(camera.center ?? current.center, zoom, bearing, padding),
+          };
+      }
       apiMove.current = true;
       let moved = false;
       try {
         moved = await animateCamera(
           instance,
           camera,
-          duration ?? 300,
-          () => map.current !== instance
+          options?.duration ?? 300,
+          () => map.current !== instance,
+          replaced
         );
       } finally {
         // Leave the flag up until the idle event that follows this move. A move to the camera's
         // current position fires no idle at all, so lower it at once or every later gesture
-        // would be reported as programmatic. An idle at 0×0 isn't reported, so wait for the next.
-        // A later move replaces the wait, so moves made at 0×0 don't pile up listeners.
-        lowerApiMove.current?.remove();
-        lowerApiMove.current = null;
-        if (moved) {
-          const lower = instance.addListener('idle', () => {
-            if (!coversArea(instance)) return;
-            lower.remove();
+        // would be reported as programmatic. A replaced move leaves the flag to the later one,
+        // which an idle mid-move must not lower.
+        if (!replaced()) {
+          if (moved) lowerApiMoveOnIdle(instance);
+          else {
+            lowerApiMove.current?.remove();
             lowerApiMove.current = null;
             apiMove.current = false;
-          });
-          lowerApiMove.current = lower;
-        } else apiMove.current = false;
+          }
+        }
       }
     };
     return {
-      animateCamera: (camera, options) => animate(camera, options?.duration),
+      animateCamera: async (camera, options) => animateOn(await currentMap(), camera, options),
       fitBounds: async (coordinates, options) => {
         // The fit depends on the container's size, which a map mounted while hidden only has later.
-        await currentMap();
-        const { padding, minZoom, maxZoom } = latest.current;
-        const insets =
-          typeof options?.padding === 'number'
-            ? {
-                top: options.padding,
-                right: options.padding,
-                bottom: options.padding,
-                left: options.padding,
-              }
-            : options?.padding;
+        // One await, as animateCamera has: a second would let a later animateCamera move first.
+        const instance = await currentMap();
+        const insets = toInsets(options?.padding);
         const camera = fitBounds({
           coordinates,
           size: measure(),
           insets,
-          mapPadding: padding,
-          sdkAppliesPadding: false,
-          minZoom,
-          maxZoom,
+          mapPadding: latest.current.padding,
         });
+        // A padded move clamps the zoom, then shifts the centre by the insets and the map's padding.
         if (camera)
-          await animate(
+          await animateOn(
+            instance,
             { ...camera, bearing: 0, tilt: 0 },
-            options?.animated === false ? 0 : undefined
+            { duration: options?.animated === false ? 0 : undefined, padding: insets }
           );
       },
-      getCamera: async () => readCamera(await currentMap()),
+      getCamera: async () => readCamera(await currentMap(), toInsets(latest.current.padding)),
       getBounds: async () => readBounds(await currentMap())!,
     };
     // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- currentMap only closes over `ready` and refs; props come through `latest`.
@@ -425,22 +505,24 @@ function dynamicOptions(p: GoogleMapProps): google.maps.MapOptions {
 /**
  * The JS API only moves the camera instantly, so animate it ourselves: interpolate centre (in
  * world coordinates), zoom, heading and tilt each frame and hand them to moveCamera. Resolves
- * with whether the camera moved at all; rejects, like native, if the map unmounts meanwhile.
+ * with whether the camera moved at all, early if a later move has replaced it; rejects, like
+ * native, if the map unmounts meanwhile.
  */
 function animateCamera(
   map: google.maps.Map,
   target: Partial<Camera>,
   duration: number,
-  unmounted: () => boolean
+  unmounted: () => boolean,
+  replaced: () => boolean
 ): Promise<boolean> {
-  const from = readCamera(map);
+  const from = readView(map);
   const to: Required<Camera> = {
     center: target.center ?? from.center,
     zoom: target.zoom ?? from.zoom,
     bearing: target.bearing ?? from.bearing,
     tilt: target.tilt ?? from.tilt,
   };
-  if (isEqual(from, to)) return Promise.resolve(false);
+  if (isSameCamera(from, to)) return Promise.resolve(false);
 
   const apply = (c: Required<Camera>) =>
     map.moveCamera({ center: toGoogle(c.center), zoom: c.zoom, heading: c.bearing, tilt: c.tilt });
@@ -453,12 +535,16 @@ function animateCamera(
     const start = performance.now();
     const step = (now: number) => {
       if (unmounted()) return reject(unmountedError());
+      // The later move has the camera now: stop without touching it.
+      if (replaced()) return resolve(true);
       const t = Math.min(1, (now - start) / duration);
       const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       apply({
         center: {
           latitude: from.center.latitude + (to.center.latitude - from.center.latitude) * e,
-          longitude: from.center.longitude + (to.center.longitude - from.center.longitude) * e,
+          // The short way round, across the antimeridian if need be (Maps JS wraps the result).
+          longitude:
+            from.center.longitude + shortestTurn(from.center.longitude, to.center.longitude) * e,
         },
         zoom: from.zoom + (to.zoom - from.zoom) * e,
         bearing: from.bearing + shortestTurn(from.bearing, to.bearing) * e,
@@ -475,13 +561,46 @@ function shortestTurn(from: number, to: number) {
   return ((((to - from) % 360) + 540) % 360) - 180;
 }
 
-function readCamera(map: google.maps.Map): Required<Camera> {
+/**
+ * Whether a move from `a` to `b` would show nothing, with the tolerances iOS's `isSameCamera`
+ * uses. Maps JS ignores a move of about 1e-14° and fires no idle, and padding a target read back
+ * from the map leaves about that much float noise, so an exact comparison would wait for an idle
+ * that never comes.
+ */
+function isSameCamera(a: Required<Camera>, b: Required<Camera>): boolean {
+  return (
+    Math.abs(a.center.latitude - b.center.latitude) < 1e-8 &&
+    Math.abs(shortestTurn(a.center.longitude, b.center.longitude)) < 1e-8 &&
+    Math.abs(a.zoom - b.zoom) < 1e-4 &&
+    Math.abs(shortestTurn(a.bearing, b.bearing)) < 1e-4 &&
+    Math.abs(a.tilt - b.tilt) < 1e-4
+  );
+}
+
+/** The camera as Maps JS has it, centred on the middle of the whole view. */
+function readView(map: google.maps.Map): Required<Camera> {
   return {
     center: fromGoogle(map.getCenter()!),
     zoom: map.getZoom() ?? 0,
     bearing: map.getHeading() ?? 0,
     tilt: map.getTilt() ?? 0,
   };
+}
+
+/**
+ * The camera as native reports it: its target is the point in the middle of the view minus the
+ * map's `padding` prop, so passing it back to `animateCamera` doesn't move the map.
+ */
+function readCamera(map: google.maps.Map, padding: EdgeInsets): Required<Camera> {
+  const view = readView(map);
+  if (isZeroInsets(padding)) return view;
+  const bearing = shownBearing(map, view.bearing);
+  return { ...view, center: unpadCenter(view.center, view.zoom, bearing, padding) };
+}
+
+/** A raster map can't rotate: it ignores the heading and stays north-up. */
+function shownBearing(map: google.maps.Map, bearing: number): number {
+  return map.getRenderingType() === google.maps.RenderingType.RASTER ? 0 : bearing;
 }
 
 function readBounds(map: google.maps.Map): Bounds | undefined {
@@ -506,10 +625,14 @@ function coversArea(map: google.maps.Map): boolean {
   return ne.latitude !== sw.latitude && ne.longitude !== sw.longitude;
 }
 
-function cameraEvent(map: google.maps.Map, gesture: boolean): CameraEvent | undefined {
+function cameraEvent(
+  map: google.maps.Map,
+  padding: EdgeInsets,
+  gesture: boolean
+): CameraEvent | undefined {
   const bounds = readBounds(map);
   if (!bounds || !map.getCenter()) return undefined;
-  return { camera: readCamera(map), bounds, gesture };
+  return { camera: readCamera(map, padding), bounds, gesture };
 }
 
 function toGoogle(c: { latitude: number; longitude: number }): google.maps.LatLngLiteral {

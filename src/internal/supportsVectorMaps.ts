@@ -3,9 +3,11 @@
  * before the map mounts (`mapId` is read once, when the map is created).
  *
  * Always `true` on Android and iOS: both SDKs render vector maps. On web, `true` when the browser
- * has WebGL, which Maps JS needs for vector rendering; without it, Maps JS falls back to raster.
- * Maps JS may still pick raster on a weak GPU, so on web this is a close guess, not a promise.
- * `false` where there is no `document` (server rendering).
+ * passes the check Maps JS makes before drawing one: WebGL 2 without a major performance caveat, on
+ * a GPU not on its blocklist (software renderers such as SwiftShader and llvmpipe, VMware's virtual
+ * GPU). Otherwise, including with only WebGL 1, Maps JS falls back to raster. A few rare GPUs Maps
+ * JS also blocks are left out, so on web this is a close guess, not a promise. `false` where there
+ * is no `document` (server rendering).
  */
 export function supportsVectorMaps(): boolean {
   return true;

@@ -53,8 +53,8 @@ class RNGoogleMapsModule : Module() {
       AsyncFunction("applyPolylines") { view: RNGoogleMapsView, diff: PolylineDiffRecord -> view.applyPolylines(diff) }
       AsyncFunction("applyPolygons") { view: RNGoogleMapsView, diff: PolygonDiffRecord -> view.applyPolygons(diff) }
       AsyncFunction("applyCircles") { view: RNGoogleMapsView, diff: CircleDiffRecord -> view.applyCircles(diff) }
-      AsyncFunction("animateCamera") Coroutine { view: RNGoogleMapsView, camera: CameraRecord, duration: Double ->
-        view.animateCamera(camera, duration)
+      AsyncFunction("animateCamera") Coroutine { view: RNGoogleMapsView, camera: CameraRecord, duration: Double, padding: InsetsRecord? ->
+        view.animateCamera(camera, duration, padding)
       }
       AsyncFunction("getCamera") { view: RNGoogleMapsView -> view.getCamera() }
       AsyncFunction("getBounds") { view: RNGoogleMapsView -> view.getBounds() }

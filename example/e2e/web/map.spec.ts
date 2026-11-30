@@ -49,6 +49,9 @@ test('camera commands move the map and report idle', async ({ page }) => {
   await expect(status(page)).toContainText('event:idle:13.0:api');
   await page.getByTestId('fit').click();
   await expect(status(page)).toContainText(/event:idle:1[0-2]\.\d:api/);
+  // An awaited animation resolves once the camera is where it went.
+  await page.getByTestId('settle').click();
+  await expect(status(page)).toContainText('settled:ok');
 });
 
 test('user gestures are reported as gestures', async ({ page }) => {

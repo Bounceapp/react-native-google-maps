@@ -143,6 +143,21 @@ export function MapScreen({ navigation, route }: Props) {
   const [status, setStatus] = useState('loading');
   const [lastEvent, setLastEvent] = useState('none');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  // How far south of the asked centre a padded move put the camera target, in dp on screen.
+  const [padded, setPadded] = useState('-');
+  // Whether getCamera, read as soon as an animated move resolves, is where the move went.
+  const [settled, setSettled] = useState('-');
+  const paddedMove = async (zoom: number, duration: number) => {
+    const center = stores[0]!.coordinate;
+    await mapRef.current!.animateCamera(
+      { center, zoom, bearing: 0 },
+      { duration, padding: { top: 0, right: 0, bottom: PADDED_BOTTOM, left: 0 } }
+    );
+    const camera = await mapRef.current!.getCamera();
+    const worldSize = 256 * 2 ** camera.zoom;
+    const shift = (worldY(camera.center.latitude) - worldY(center.latitude)) * worldSize;
+    setPadded(`${Math.round(shift)}@${camera.zoom.toFixed(2)}`);
+  };
   const [tapPins, setTapPins] = useState(false);
   // "lean" turns off 3D buildings and the compass, like the react-native-maps arm in Bounce.
   const [mapUi, setMapUi] = useState<'full' | 'lean'>('full');
@@ -299,7 +314,7 @@ export function MapScreen({ navigation, route }: Props) {
         zoomControlsPosition="topRight"
         buildingsEnabled={mapUi === 'full'}
         compassEnabled={mapUi === 'full'}
-        padding={{ top: 0, right: 0, bottom: 140, left: 0 }}
+        padding={{ top: 0, right: 0, bottom: 240, left: 0 }}
         onMapReady={() => setStatus('ready')}
         onPress={() => {
           setLastEvent('press');
@@ -320,7 +335,7 @@ export function MapScreen({ navigation, route }: Props) {
 
       <View style={styles.panel}>
         <Text testID="status" style={styles.status}>
-          {`status:${status} markers:${markers.length} focused:${focusedId ?? '-'} event:${lastEvent} type:${mapType} shapes:${polygons.length + circles.length} animation:${animation} ui:${mapUi} hover:${hoveredId ?? '-'}`}
+          {`status:${status} markers:${markers.length} focused:${focusedId ?? '-'} event:${lastEvent} type:${mapType} shapes:${polygons.length + circles.length} animation:${animation} ui:${mapUi} hover:${hoveredId ?? '-'} padded:${padded} settled:${settled}`}
         </Text>
         <View style={styles.row}>
           <Button
@@ -380,6 +395,24 @@ export function MapScreen({ navigation, route }: Props) {
             title={`UI: ${mapUi}`}
             testID="map-ui"
             onPress={() => setMapUi((v) => (v === 'full' ? 'lean' : 'full'))}
+          />
+          {/* Zooms 0 and 25 are past every SDK's limits: the shift must be worked out at the zoom
+              the map shows, or it is the wrong size. One animates, one jumps. */}
+          <Button title="Padded out" testID="padded-out" onPress={() => void paddedMove(0, 300)} />
+          <Button title="Padded in" testID="padded-in" onPress={() => void paddedMove(25, 0)} />
+          <Button
+            title="Settle"
+            testID="settle"
+            onPress={async () => {
+              const target = { center: stores[1]!.coordinate, zoom: 4.5, bearing: 0 };
+              await mapRef.current!.animateCamera(target, { duration: 300 });
+              const { center, zoom } = await mapRef.current!.getCamera();
+              const arrived =
+                Math.abs(zoom - target.zoom) < 1e-3 &&
+                Math.abs(center.latitude - target.center.latitude) < 1e-6 &&
+                Math.abs(center.longitude - target.center.longitude) < 1e-6;
+              setSettled(arrived ? 'ok' : `off@${zoom.toFixed(3)}`);
+            }}
           />
           <Button
             title="Rotate"
@@ -442,3 +475,12 @@ const styles = StyleSheet.create({
   status: { fontSize: 12, fontFamily: 'monospace' },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });
+
+/** Bottom padding of the padded moves: the target should land half of it south of the centre. */
+const PADDED_BOTTOM = 240;
+
+/** Web Mercator y, 0 at the north edge of the world and 1 at the south. */
+function worldY(latitude: number): number {
+  const sin = Math.sin((latitude * Math.PI) / 180);
+  return 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI);
+}

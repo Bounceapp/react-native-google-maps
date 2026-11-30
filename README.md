@@ -254,7 +254,7 @@ All props and types, with docs, are in [`src/types.ts`](src/types.ts).
 Ref commands, all promises that wait for the map to be ready:
 
 ```ts
-animateCamera(camera: Partial<Camera>, options?: { duration?: number }): Promise<void>
+animateCamera(camera: Partial<Camera>, options?: { duration?: number; padding?: number | EdgeInsets }): Promise<void>
 fitBounds(coordinates: LatLng[], options?: { padding?: number | EdgeInsets; animated?: boolean }): Promise<void>
 getCamera(): Promise<Required<Camera>>
 getBounds(): Promise<Bounds>
@@ -307,7 +307,7 @@ those today, react-native-maps is the better choice.
 | | Android | iOS | Web |
 |---|---|---|---|
 | Maps SDK | play-services-maps 20.1.0, or `playServicesMapsVersion` | GoogleMaps 11.2.0 (vendored), or the `GoogleMaps` pod at `googleMapsPodVersion` | Maps JS API (latest) |
-| `padding` | SDK padding | SDK padding | only used by `fitBounds` |
+| `padding` | SDK padding | SDK padding | keeps the camera target in the middle of the view minus it, in moves, `initialCamera`, `getCamera` and camera events; changing it doesn't move the map; logo and controls stay put |
 | `tappable: false` | tap falls through | tap falls through | not clickable |
 | Tap on overlapping markers | the marker whose anchor is nearest the finger, then the higher `zIndex` | same | the marker drawn on top (Maps JS gives the click to the topmost element) |
 | `onMarkerHover` | – (no hover on touch) | – | mouse over a tappable marker, `null` when it leaves |

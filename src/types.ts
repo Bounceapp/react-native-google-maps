@@ -318,6 +318,13 @@ export type GoogleMapProps = {
 export type AnimateCameraOptions = {
   /** Milliseconds. 0 moves instantly. Defaults to the SDK's animation. */
   duration?: number;
+  /**
+   * Puts the camera's `center` in the middle of the view minus this padding, instead of the middle
+   * of the view. Only applies with a `center` (without one the target stays put, so repeated calls
+   * don't drift). A missing `zoom` or `bearing` is taken from the current camera. Exact for an
+   * untilted map. The map's `padding` prop already shifts any move with a `center`; this adds to it.
+   */
+  padding?: number | EdgeInsets;
 };
 
 export type FitBoundsOptions = {
@@ -327,8 +334,8 @@ export type FitBoundsOptions = {
 
 export type GoogleMapRef = {
   /**
-   * Fields left out keep their current value. Resolves when the animation ends or a later command
-   * replaces it. A gesture meanwhile stops the animation on Android (the promise settles there);
+   * Fields left out keep their current value. Resolves when the camera has arrived, so `getCamera`
+   * then reads where it went, or when a later command replaces it. A gesture meanwhile stops the animation on Android (the promise settles there);
    * the iOS SDK animates on through it. Unmounting the map rejects it (`ERR_MAP_UNMOUNTED`).
    */
   animateCamera: (camera: Partial<Camera>, options?: AnimateCameraOptions) => Promise<void>;

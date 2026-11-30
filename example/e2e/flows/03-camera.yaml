@@ -14,3 +14,11 @@ name: Camera commands move the map and report idle
     visible:
       text: ".*event:idle:1[0-2]\\.\\d:api.*"
     timeout: 5000
+# An awaited animation resolves once the camera is where it went: getCamera then reads the target
+# (iOS used to resolve when Core Animation's timing ended, a frame or two short of it).
+- tapOn:
+    id: settle
+- extendedWaitUntil:
+    visible:
+      text: ".*settled:ok.*"
+    timeout: 5000

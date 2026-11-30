@@ -41,6 +41,7 @@ import expo.modules.kotlin.views.ExpoView
 import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.coroutines.resume
+import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -660,10 +661,16 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
 
   // region Camera
 
-  /** Returns when the camera arrives, or when a gesture or another command interrupts it. */
-  suspend fun animateCamera(camera: CameraRecord, duration: Double) {
+  /**
+   * Returns when the camera arrives, or when a gesture or another command interrupts it. With
+   * [padding] (dp), the target goes in the middle of the view minus it, on top of the map's own
+   * padding. The camera is read here, as the move starts, so nothing can change it in between.
+   */
+  suspend fun animateCamera(camera: CameraRecord, duration: Double, padding: InsetsRecord?) {
     val map = map ?: throw MapNotReadyException()
-    val update = CameraUpdateFactory.newCameraPosition(cameraPosition(camera, map.cameraPosition))
+    var position = cameraPosition(camera, map.cameraPosition)
+    if (padding != null) position = padded(position, padding, map)
+    val update = CameraUpdateFactory.newCameraPosition(position)
     if (duration == 0.0) return map.moveCamera(update)
     // A child of the view's scope, so dropping the view ends the call: nothing says the SDK calls
     // onCancel when the map goes away mid-animation.
@@ -683,6 +690,40 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
     } catch (e: CancellationException) {
       if (animation.isCancelled && wiring.dropped) throw MapUnmountedException()
       throw e
+    }
+  }
+
+  /**
+   * [position] at the zoom the map will show, with its target shifted by [padding] at that zoom.
+   * The SDK clamps a zoom about the view's centre, not the padded one, so we clamp first
+   * (docs/DESIGN.md, "Camera padding").
+   */
+  private fun padded(position: CameraPosition, padding: InsetsRecord, map: GoogleMap): CameraPosition {
+    val min = map.minZoomLevel.toDouble()
+    val max = map.maxZoomLevel.toDouble()
+    var zoom = clampZoom(position.zoom.toDouble(), min..max, applied.minZoom, applied.maxZoom)
+    // Moves further in skip the probe, as no floor can reach them.
+    if (zoom < min + FLOOR_MARGIN) {
+      zoom = clampZoom(zoom, zoomFloor(map, min).toDouble()..max, applied.minZoom, applied.maxZoom)
+    }
+    val target = padCenter(position.target, zoom, position.bearing.toDouble(), padding)
+    return CameraPosition(target, zoom.toFloat(), position.tilt, position.bearing)
+  }
+
+  /**
+   * The lowest zoom the view really shows, which `minZoomLevel` can understate: asks for zoom 0,
+   * reads the zoom the SDK shows, and puts the camera back, in the same main-thread task. Why it
+   * is measured per move, and what it does to camera events: docs/DESIGN.md, "Camera padding".
+   */
+  private fun zoomFloor(map: GoogleMap, minZoomLevel: Double): Float {
+    // A lite map draws a bitmap per camera move, and can't animate anyway.
+    if (liteMode) return minZoomLevel.toFloat()
+    val saved = map.cameraPosition
+    try {
+      map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition(saved.target, 0f, 0f, saved.bearing)))
+      return max(map.cameraPosition.zoom, minZoomLevel.toFloat())
+    } finally {
+      map.moveCamera(CameraUpdateFactory.newCameraPosition(saved))
     }
   }
 

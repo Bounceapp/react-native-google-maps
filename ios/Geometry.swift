@@ -1,5 +1,6 @@
 // Pure geometry helpers, free of UIKit and the Maps SDK so they can be unit tested with SwiftPM.
 import CoreGraphics
+import CoreLocation
 import Foundation
 
 /// Screen rect of a marker whose `groundAnchor` sits on `anchorPoint`.
@@ -71,4 +72,29 @@ func iconPointSize(imageSize: CGSize, width: Double, height: Double) -> CGSize {
     }
   }
   return CGSize(width: max(1, pointWidth), height: max(1, pointHeight))
+}
+
+// Web Mercator in points, 256 per tile at zoom 0, as the SDK draws it. Same maths as `padCenter`
+// in src/components/lib/fitBounds.ts (web) and in Android's CameraPadding.kt.
+
+private let tileSize = 256.0
+private let maxLatitude = 85.05112878
+
+/// The camera target that puts `center` in the middle of the view minus `insets` (points), for a
+/// camera at `zoom` and `bearing`. Exact for an untilted map. `insets` is a tuple, not an
+/// `InsetsRecord`, so this file stays free of Expo for SwiftPM.
+func padCenter(
+  _ center: CLLocationCoordinate2D, zoom: Double, bearing: Double,
+  insets: (top: Double, right: Double, bottom: Double, left: Double)
+) -> CLLocationCoordinate2D {
+  let sx = (insets.left - insets.right) / 2
+  let sy = (insets.top - insets.bottom) / 2
+  let theta = bearing * .pi / 180
+  let wx = sx * cos(theta) - sy * sin(theta)
+  let wy = sx * sin(theta) + sy * cos(theta)
+  let worldSize = tileSize * pow(2, zoom)
+  let x = (center.longitude + 180) / 360 - wx / worldSize
+  let s = sin(min(max(center.latitude, -maxLatitude), maxLatitude) * .pi / 180)
+  let y = 0.5 - log((1 + s) / (1 - s)) / (4 * .pi) - wy / worldSize
+  return CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: x * 360 - 180)
 }

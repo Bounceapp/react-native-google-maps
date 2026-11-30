@@ -496,16 +496,22 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   // MARK: - Camera
 
-  /// Resolves when the animation ends, or when a later command replaces it (the CATransaction
-  /// completion alone would wait out the whole duration). A gesture doesn't end it: the iOS SDK
-  /// animates on through one (checked with a HID swipe: the camera still reaches the target), unlike
-  /// Android, which stops the animation and settles there. Unmounting rejects it (invalidate).
-  func animateCamera(_ record: CameraRecord, duration: Double, promise: Promise) {
+  /// Resolves once the camera has stopped, so `getCamera` then reads where it arrived: on the first
+  /// `idleAt` after the CATransaction completion, which alone fires too early (docs/DESIGN.md), or
+  /// `idleFallbackNanoseconds` after it if no idle comes. A later command settles it at once. A
+  /// gesture doesn't: the iOS SDK animates on through one (checked with a HID swipe), unlike
+  /// Android. Unmounting rejects it (invalidate).
+  ///
+  /// With `padding` (points), the target goes in the middle of the view minus it, on top of the
+  /// map's own padding, worked out from the camera as the move starts.
+  func animateCamera(_ camera: CameraRecord, duration: Double, padding: InsetsRecord?, promise: Promise) {
     guard let mapView else { return promise.reject(MapNotReadyException()) }
     settlePendingAnimations()
-    let target = camera(from: record, current: mapView.camera)
-    if duration == 0 {
-      mapView.camera = target
+    var position = self.camera(from: camera, current: mapView.camera)
+    if let padding { position = padded(position, by: padding, in: mapView) }
+    // A move to where the camera already is may never be followed by an idle.
+    if duration == 0 || isSameCamera(position, mapView.camera) {
+      mapView.camera = position
       return promise.resolve()
     }
     let pending = PendingAnimation(promise)
@@ -513,11 +519,28 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     CATransaction.begin()
     if duration > 0 { CATransaction.setAnimationDuration(duration / 1000) }
     CATransaction.setCompletionBlock { [weak self] in
-      pending.settle { $0.resolve() }
-      self?.pendingAnimations.removeAll { $0 === pending }
+      guard !pending.settled else { return }
+      pending.timingEnded = true
+      pending.fallback = Task { @MainActor [weak self] in
+        try? await Task.sleep(nanoseconds: idleFallbackNanoseconds)
+        self?.settle(pending)
+      }
     }
-    mapView.animate(to: target)
+    mapView.animate(to: position)
     CATransaction.commit()
+  }
+
+  private func settle(_ pending: PendingAnimation) {
+    pending.settle { $0.resolve() }
+    pendingAnimations.removeAll { $0 === pending }
+  }
+
+  /// Within what the SDK can show (about a millimetre at zoom 21), so a camera that went through
+  /// a float round trip, or `getCamera` fed back in, still counts as the same.
+  private func isSameCamera(_ a: GMSCameraPosition, _ b: GMSCameraPosition) -> Bool {
+    abs(a.target.latitude - b.target.latitude) < 1e-8 && abs(a.target.longitude - b.target.longitude) < 1e-8
+      && abs(a.zoom - b.zoom) < 1e-4 && abs(a.bearing - b.bearing) < 1e-4
+      && abs(a.viewingAngle - b.viewingAngle) < 1e-4
   }
 
   func getCamera() throws -> CameraValues {
@@ -528,6 +551,16 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   func getBounds() throws -> BoundsValues {
     guard let mapView else { throw MapNotReadyException() }
     return BoundsValues(mapView)
+  }
+
+  /// `position` with its target shifted by `padding`, worked out at the zoom the map will show.
+  /// GMSMapView's `minZoom`/`maxZoom` already include the zoom props.
+  private func padded(_ position: GMSCameraPosition, by padding: InsetsRecord, in mapView: GMSMapView) -> GMSCameraPosition {
+    let zoom = Double(min(max(position.zoom, mapView.minZoom), mapView.maxZoom))
+    let target = padCenter(
+      position.target, zoom: zoom, bearing: position.bearing,
+      insets: (padding.top, padding.right, padding.bottom, padding.left))
+    return GMSCameraPosition(target: target, zoom: Float(zoom), bearing: position.bearing, viewingAngle: position.viewingAngle)
   }
 
   private func camera(from record: CameraRecord, current: GMSCameraPosition?) -> GMSCameraPosition {
@@ -590,6 +623,9 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   }
 
   func mapView(_ mapView: GMSMapView, idleAt position: GMSCameraPosition) {
+    // The camera has stopped: animations whose timing has ended have arrived. An idle before that
+    // is the previous move's, arriving just after this one started.
+    for pending in pendingAnimations where pending.timingEnded { settle(pending) }
     if abs(position.zoom - dashZoom) > 0.25 {
       dashZoom = position.zoom
       polylines.forEach { data, polyline in applyDashes(polyline, data) }
@@ -674,16 +710,27 @@ final class TouchRecorder: UIGestureRecognizer, UIGestureRecognizerDelegate {
   }
 }
 
-/// A promise that settles once: the CATransaction completion still runs after `deinit` rejected it.
+/// How long after the CATransaction completion a move resolves if no idle has come. The idle
+/// usually comes about 35 ms after it, but can be over a second late after an interruption.
+private let idleFallbackNanoseconds: UInt64 = 500_000_000
+
+/// A promise that settles once: the CATransaction completion, the idle and the fallback can each
+/// try, and the completion still runs after `invalidate` rejected it.
+@MainActor
 final class PendingAnimation {
   private let promise: Promise
-  private var settled = false
+  private(set) var settled = false
+  /// Core Animation's timing has ended (the CATransaction completion).
+  var timingEnded = false
+  /// Resolves the move if no idle comes; cancelled once it has settled.
+  var fallback: Task<Void, Never>?
 
   init(_ promise: Promise) { self.promise = promise }
 
   func settle(_ body: (Promise) -> Void) {
     guard !settled else { return }
     settled = true
+    fallback?.cancel()
     body(promise)
   }
 }

@@ -6,6 +6,7 @@ export type RootStackParamList = {
   UserLocationLabel: undefined;
   DriverRoute: undefined;
   RouteArc: undefined;
+  Padding: undefined;
   Map: { count?: number } | undefined;
   Store: { id: string };
 };

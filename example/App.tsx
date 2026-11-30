@@ -12,6 +12,7 @@ import type { RootStackParamList } from './src/navigation';
 import { AddressPickerScreen } from './src/screens/AddressPickerScreen';
 import { DriverRouteScreen } from './src/screens/DriverRouteScreen';
 import { MapScreen } from './src/screens/MapScreen';
+import { PaddingScreen } from './src/screens/PaddingScreen';
 import { PickupPointsScreen } from './src/screens/PickupPointsScreen';
 import { RouteArcScreen } from './src/screens/RouteArcScreen';
 import { StoreLocatorScreen } from './src/screens/StoreLocatorScreen';
@@ -51,6 +52,7 @@ export default function App() {
         />
         <Stack.Screen name="RouteArc" component={RouteArcScreen} options={{ title: 'Trip arc' }} />
         <Stack.Screen name="Map" component={MapScreen} options={{ title: 'Playground' }} />
+        <Stack.Screen name="Padding" component={PaddingScreen} options={{ title: 'Padding' }} />
         <Stack.Screen name="Store" component={StoreScreen} />
       </Stack.Navigator>
     </NavigationContainer>
@@ -103,6 +105,12 @@ function HomeScreen({ navigation }: NativeStackScreenProps<RootStackParamList, '
         title="Playground (2000 markers)"
         testID="open-map-2000"
         onPress={() => navigation.navigate('Map', { count: 2000 })}
+      />
+      <Text style={styles.heading}>Checks</Text>
+      <Button
+        title="Padding"
+        testID="open-padding"
+        onPress={() => navigation.navigate('Padding')}
       />
       <Text testID="last-animation" style={styles.hint}>{`animation:${animation}`}</Text>
       <Text style={styles.hint}>Performance measurements live in the bench app (../bench).</Text>

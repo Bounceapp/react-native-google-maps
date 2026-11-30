@@ -11,7 +11,7 @@ const mockNative = {
   applyPolylines: jest.fn(async (_diff: unknown) => {}),
   applyPolygons: jest.fn(async (_diff: unknown) => {}),
   applyCircles: jest.fn(async (_diff: unknown) => {}),
-  animateCamera: jest.fn(async (_camera: unknown, _duration: number) => {}),
+  animateCamera: jest.fn(async (_camera: unknown, _duration: number, _padding: unknown) => {}),
   getCamera: jest.fn(async () => ({
     center: { latitude: 1, longitude: 2 },
     zoom: 3,
@@ -39,6 +39,8 @@ const marker = (id: string, latitude = 1): MarkerData => ({
   id,
   coordinate: { latitude, longitude: 2 },
 });
+
+const BOTTOM_128 = { top: 0, right: 0, bottom: 128, left: 0 };
 
 async function fire(name: string, nativeEvent: unknown = {}) {
   await act(async () => mockNative.props[name]?.({ nativeEvent }));
@@ -250,7 +252,7 @@ describe('GoogleMap (native)', () => {
 
       await fire('onMapReady');
       await act(async () => pending);
-      expect(mockNative.animateCamera).toHaveBeenCalledWith({ zoom: 14 }, 200);
+      expect(mockNative.animateCamera).toHaveBeenCalledWith({ zoom: 14 }, 200, null);
     });
 
     it('rejects commands still waiting when the map unmounts, and any made afterwards', async () => {
@@ -329,7 +331,50 @@ describe('GoogleMap (native)', () => {
       await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);
       await fire('onMapReady');
       await act(async () => ref.current!.animateCamera({ zoom: 14 }));
-      expect(mockNative.animateCamera).toHaveBeenCalledWith({ zoom: 14 }, -1);
+      expect(mockNative.animateCamera).toHaveBeenCalledWith({ zoom: 14 }, -1, null);
+    });
+
+    it('passes the padding to native, which shifts the centre', async () => {
+      const ref = createRef<GoogleMapRef>();
+      await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);
+      await fire('onMapReady');
+      const center = { latitude: 1, longitude: 2 };
+      await act(async () => ref.current!.animateCamera({ center }, { padding: BOTTOM_128 }));
+      await act(async () => ref.current!.animateCamera({ center, zoom: 4 }, { padding: 10 }));
+      expect(mockNative.animateCamera.mock.calls).toEqual([
+        [{ center }, -1, BOTTOM_128],
+        [{ center, zoom: 4 }, -1, { top: 10, right: 10, bottom: 10, left: 10 }],
+      ]);
+      // Native reads the camera itself, as the move starts.
+      expect(mockNative.getCamera).not.toHaveBeenCalled();
+    });
+
+    it("drops the padding without a centre, so calls don't drift", async () => {
+      const ref = createRef<GoogleMapRef>();
+      await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);
+      await fire('onMapReady');
+      await act(async () => ref.current!.animateCamera({ zoom: 4 }, { padding: BOTTOM_128 }));
+      expect(mockNative.animateCamera).toHaveBeenCalledWith({ zoom: 4 }, -1, null);
+    });
+
+    it('sends moves to native in the order they were made', async () => {
+      const ref = createRef<GoogleMapRef>();
+      await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);
+      let moves!: Promise<void>[];
+      await act(async () => {
+        moves = [
+          ref.current!.animateCamera(
+            { center: { latitude: 1, longitude: 2 } },
+            { padding: BOTTOM_128 }
+          ),
+          ref.current!.fitBounds([{ latitude: 38.7, longitude: -9.2 }]),
+          ref.current!.animateCamera({ zoom: 5 }),
+        ];
+      });
+      await fire('onMapReady', { width: 400, height: 800 });
+      await act(async () => Promise.all(moves));
+      const calls = mockNative.animateCamera.mock.calls as [any, number, unknown][];
+      expect(calls.map(([camera]) => camera.zoom)).toEqual([undefined, 22, 5]);
     });
 
     it('fits bounds from the measured size and padding', async () => {
@@ -357,8 +402,14 @@ describe('GoogleMap (native)', () => {
           { padding: 20, animated: false }
         )
       );
-      const [camera, duration] = mockNative.animateCamera.mock.calls[0] as [any, number];
+      const [camera, duration, insets] = mockNative.animateCamera.mock.calls[0] as [
+        any,
+        number,
+        unknown,
+      ];
       expect(duration).toBe(0);
+      // The SDK centres inside the map's padding, and native shifts by the insets.
+      expect(insets).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
       expect(camera.center.latitude).toBeCloseTo(38.72, 2);
       expect(camera.center.longitude).toBeCloseTo(-9.15, 2);
       expect(camera.zoom).toBeGreaterThan(11);

@@ -3,10 +3,12 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type
 import { View, type LayoutChangeEvent } from 'react-native';
 
 import type {
+  AnimateCameraOptions,
   Bounds,
   Camera,
   CameraEvent,
   CircleData,
+  EdgeInsets,
   GoogleMapProps,
   GoogleMapRef,
   MapType,
@@ -15,7 +17,15 @@ import type {
   PolylineData,
 } from '../types';
 import { Differ, isEqual } from './lib/diff';
-import { fitBounds } from './lib/fitBounds';
+import {
+  clampZoom,
+  fitBounds,
+  isZero,
+  padCenter,
+  sum,
+  toInsets,
+  unpadCenter,
+} from './lib/fitBounds';
 import { warnIfUnknownMapType } from './lib/mapType';
 import { Ready, unmountedError } from './lib/ready';
 import {
@@ -157,8 +167,12 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
 
     load(p.apiKey, p.language).then(([{ Map }]) => {
       if (cancelled || !container.current) return;
+      // The initial target, like any other, goes in the middle of the view minus the padding prop.
+      // The rendering type isn't known yet: only a map with a mapId can be a rotating vector map.
+      const zoom = clampZoom(p.initialCamera.zoom, p.minZoom, p.maxZoom);
+      const bearing = p.mapId ? (p.initialCamera.bearing ?? 0) : 0;
       const instance = new Map(container.current, {
-        center: toGoogle(p.initialCamera.center),
+        center: toGoogle(padCenter(p.initialCamera.center, zoom, bearing, toInsets(p.padding))),
         zoom: p.initialCamera.zoom,
         heading: p.initialCamera.bearing ?? 0,
         tilt: p.initialCamera.tilt ?? 0,
@@ -225,7 +239,11 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
         }),
         instance.addListener('idle', () => {
           if (!coversArea(instance)) return;
-          const event = cameraEvent(instance, gesture.current && !apiMove.current);
+          const event = cameraEvent(
+            instance,
+            toInsets(latest.current.padding),
+            gesture.current && !apiMove.current
+          );
           moving.current = false;
           idleSize.current = measure();
           if (!event) return;
@@ -290,15 +308,40 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   };
 
   useImperativeHandle(ref, (): GoogleMapRef => {
-    const animate = async (camera: Partial<Camera>, duration?: number) => {
+    const animate = async (camera: Partial<Camera>, options?: AnimateCameraOptions) => {
       const instance = await currentMap();
+      const { minZoom, maxZoom } = latest.current;
+      // The shift must be worked out at the zoom the map will show.
+      if (camera.zoom !== undefined)
+        camera = { ...camera, zoom: clampZoom(camera.zoom, minZoom, maxZoom) };
+      // Maps JS has no padding. As the native SDKs do with theirs, the camera's target sits in the
+      // middle of the view minus the map's `padding` prop, through every move. The move's own
+      // padding only adds to it with a centre: without one, the target stays put, so calls don't
+      // drift.
+      const mapPadding = toInsets(latest.current.padding);
+      const padding = camera.center ? sum(toInsets(options?.padding), mapPadding) : mapPadding;
+      if (!isZero(padding)) {
+        const current = readCamera(instance, mapPadding);
+        const zoom = camera.zoom ?? current.zoom;
+        const bearing = shownBearing(instance, camera.bearing ?? current.bearing);
+        // Re-padding an unchanged target would only add rounding noise, and a move.
+        if (
+          camera.center ||
+          zoom !== current.zoom ||
+          bearing !== shownBearing(instance, current.bearing)
+        )
+          camera = {
+            ...camera,
+            center: padCenter(camera.center ?? current.center, zoom, bearing, padding),
+          };
+      }
       apiMove.current = true;
       let moved = false;
       try {
         moved = await animateCamera(
           instance,
           camera,
-          duration ?? 300,
+          options?.duration ?? 300,
           () => map.current !== instance
         );
       } finally {
@@ -320,36 +363,25 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       }
     };
     return {
-      animateCamera: (camera, options) => animate(camera, options?.duration),
+      animateCamera: animate,
       fitBounds: async (coordinates, options) => {
         // The fit depends on the container's size, which a map mounted while hidden only has later.
         await currentMap();
-        const { padding, minZoom, maxZoom } = latest.current;
-        const insets =
-          typeof options?.padding === 'number'
-            ? {
-                top: options.padding,
-                right: options.padding,
-                bottom: options.padding,
-                left: options.padding,
-              }
-            : options?.padding;
+        const insets = toInsets(options?.padding);
         const camera = fitBounds({
           coordinates,
           size: measure(),
           insets,
-          mapPadding: padding,
-          sdkAppliesPadding: false,
-          minZoom,
-          maxZoom,
+          mapPadding: latest.current.padding,
         });
+        // A padded move clamps the zoom, then shifts the centre by the insets and the map's padding.
         if (camera)
           await animate(
             { ...camera, bearing: 0, tilt: 0 },
-            options?.animated === false ? 0 : undefined
+            { duration: options?.animated === false ? 0 : undefined, padding: insets }
           );
       },
-      getCamera: async () => readCamera(await currentMap()),
+      getCamera: async () => readCamera(await currentMap(), toInsets(latest.current.padding)),
       getBounds: async () => readBounds(await currentMap())!,
     };
     // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- currentMap only closes over `ready` and refs; props come through `latest`.
@@ -433,7 +465,7 @@ function animateCamera(
   duration: number,
   unmounted: () => boolean
 ): Promise<boolean> {
-  const from = readCamera(map);
+  const from = readView(map);
   const to: Required<Camera> = {
     center: target.center ?? from.center,
     zoom: target.zoom ?? from.zoom,
@@ -475,13 +507,30 @@ function shortestTurn(from: number, to: number) {
   return ((((to - from) % 360) + 540) % 360) - 180;
 }
 
-function readCamera(map: google.maps.Map): Required<Camera> {
+/** The camera as Maps JS has it, centred on the middle of the whole view. */
+function readView(map: google.maps.Map): Required<Camera> {
   return {
     center: fromGoogle(map.getCenter()!),
     zoom: map.getZoom() ?? 0,
     bearing: map.getHeading() ?? 0,
     tilt: map.getTilt() ?? 0,
   };
+}
+
+/**
+ * The camera as native reports it: its target is the point in the middle of the view minus the
+ * map's `padding` prop, so passing it back to `animateCamera` doesn't move the map.
+ */
+function readCamera(map: google.maps.Map, padding: EdgeInsets): Required<Camera> {
+  const view = readView(map);
+  if (isZero(padding)) return view;
+  const bearing = shownBearing(map, view.bearing);
+  return { ...view, center: unpadCenter(view.center, view.zoom, bearing, padding) };
+}
+
+/** A raster map can't rotate: it ignores the heading and stays north-up. */
+function shownBearing(map: google.maps.Map, bearing: number): number {
+  return map.getRenderingType() === google.maps.RenderingType.RASTER ? 0 : bearing;
 }
 
 function readBounds(map: google.maps.Map): Bounds | undefined {
@@ -506,10 +555,14 @@ function coversArea(map: google.maps.Map): boolean {
   return ne.latitude !== sw.latitude && ne.longitude !== sw.longitude;
 }
 
-function cameraEvent(map: google.maps.Map, gesture: boolean): CameraEvent | undefined {
+function cameraEvent(
+  map: google.maps.Map,
+  padding: EdgeInsets,
+  gesture: boolean
+): CameraEvent | undefined {
   const bounds = readBounds(map);
   if (!bounds || !map.getCenter()) return undefined;
-  return { camera: readCamera(map), bounds, gesture };
+  return { camera: readCamera(map, padding), bounds, gesture };
 }
 
 function toGoogle(c: { latitude: number; longitude: number }): google.maps.LatLngLiteral {

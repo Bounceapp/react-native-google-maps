@@ -158,10 +158,19 @@ there when a call arrives.
 
 `onMapReady` means the same on every platform: the map object exists **and** the view has been
 laid out, so the projection works and `getBounds`/`fitBounds` can be called from the handler.
-Web fires it on the first `idle`; Android and iOS fire it once `getMapAsync` / construction has
-finished and the view has a non-zero size (the SDKs' own ready callbacks don't wait for layout).
+Web fires it once the container has a non-zero size and the map's bounds cover an area, checked
+on every `idle` and every resize of the container. Maps JS fires `idle` in a 0×0 container that
+isn't `display: none`, and may fire one with a size but bounds still from 0×0. A container hidden
+with `display: none` just before the first `idle` gets that `idle` with no size and none when it
+is shown, so only the resize says it is back. Android and iOS fire it once `getMapAsync` /
+construction has finished and the view has a non-zero size (the SDKs' own ready callbacks don't
+wait for layout). Web also drops `onCameraMoveStart` and `onCameraIdle` whose bounds cover
+nothing, as Maps JS gives them in a 0×0 container; it fires both again once the container has a
+size. A `display: none` container keeps its bounds and gets no events when shown, so its events
+are reported.
 The event carries that size, because `fitBounds` runs its maths in JS and React's own `onLayout`
-event is not guaranteed to have arrived first.
+event is not guaranteed to have arrived first. A `fitBounds` asked for before the map is ready
+does that maths once the gate opens, not when it is called, so it uses the same size.
 
 Unmounting closes the gate: ref commands still waiting, and any made afterwards, reject with
 "the map was unmounted" rather than hanging. A camera animation already running natively is

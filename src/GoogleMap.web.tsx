@@ -83,11 +83,13 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   // Starts raised: the initial load isn't a user gesture.
   const apiMove = useRef(true);
   const moving = useRef(false);
+  // Lowers apiMove on the idle after the latest programmatic move; one at a time.
+  const lowerApiMove = useRef<google.maps.MapsEventListener | null>(null);
 
   const syncMarkers = () => {
     if (!markerLayer.current || !markerDiffer.current) return;
     // Maps JS stacks markers added to a hidden map at its centre; wait for the resize observer.
-    if (!container.current?.clientWidth || !container.current.clientHeight) return;
+    if (!hasSize(container.current)) return;
     if (__DEV__ && !latest.current.mapId && latest.current.markers?.length && !warnedNoMapId) {
       warnedNoMapId = true;
       console.warn('react-native-google-maps: markers need a mapId on web; none are drawn.');
@@ -117,8 +119,35 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     const listeners: google.maps.MapsEventListener[] = [];
     const p = latest.current;
     ready.reopen();
+
+    // Ready once the container has a size and the map has bounds for it, so bounds, camera reads
+    // and fits work, as native waits for a non-zero layout. Checked on every idle: one in a 0×0
+    // container comes with bounds that cover nothing, and one just as the container gets its size
+    // may still have them. Also checked on resize: a container hidden with display: none just
+    // before the first idle gets that idle with no size, and none when it is shown again.
+    let isReady = false;
+    const reportReady = () => {
+      const instance = map.current;
+      if (isReady || cancelled || !instance) return;
+      if (!hasSize(container.current) || !coversArea(instance)) return;
+      isReady = true;
+      apiMove.current = false;
+      // RN-web's onLayout may still be on its way.
+      measure();
+      ready.resolve();
+      syncMarkers();
+      syncPolylines();
+      syncPolygons();
+      syncCircles();
+      latest.current.onMapReady?.();
+    };
     const resizeObserver =
-      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => syncMarkers());
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => {
+            syncMarkers();
+            reportReady();
+          });
     resizeObserver?.observe(container.current!);
 
     load(p.apiKey, p.language).then(([{ Map }]) => {
@@ -165,32 +194,24 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
         instance.addListener('click', (e: google.maps.MapMouseEvent) => {
           if (e.latLng) latest.current.onPress?.({ coordinate: fromGoogle(e.latLng) });
         }),
+        // A container laid out at 0×0 still gets bounds_changed and idle, with bounds that cover
+        // nothing; Maps JS fires both again once it has a size. Report neither, as native reports
+        // nothing until laid out. A display: none container keeps its bounds, and Maps JS fires
+        // nothing when it is shown again, so its events are reported though it has no size.
         instance.addListener('bounds_changed', () => {
-          if (moving.current) return;
+          if (moving.current || !coversArea(instance)) return;
           moving.current = true;
           latest.current.onCameraMoveStart?.({ gesture: !apiMove.current });
         }),
         instance.addListener('idle', () => {
+          if (!coversArea(instance)) return;
           const event = cameraEvent(instance, !apiMove.current);
           moving.current = false;
           if (!event) return;
           latest.current.onCameraIdle?.(event);
-        })
+        }),
+        instance.addListener('idle', reportReady)
       );
-
-      // The first idle means the projection exists, so bounds and camera reads work.
-      google.maps.event.addListenerOnce(instance, 'idle', () => {
-        if (cancelled) return;
-        apiMove.current = false;
-        // The container is laid out by now; RN-web's onLayout may still be on its way.
-        measure();
-        ready.resolve();
-        syncMarkers();
-        syncPolylines();
-        syncPolygons();
-        syncCircles();
-        latest.current.onMapReady?.();
-      });
     });
 
     return () => {
@@ -198,6 +219,8 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       ready.close();
       resizeObserver?.disconnect();
       listeners.forEach((l) => l.remove());
+      lowerApiMove.current?.remove();
+      lowerApiMove.current = null;
       markerLayer.current?.clear();
       polylineLayer.current?.clear();
       polygonLayer.current?.clear();
@@ -260,15 +283,26 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       } finally {
         // Leave the flag up until the idle event that follows this move. A move to the camera's
         // current position fires no idle at all, so lower it at once or every later gesture
-        // would be reported as programmatic.
-        if (moved)
-          google.maps.event.addListenerOnce(instance, 'idle', () => (apiMove.current = false));
-        else apiMove.current = false;
+        // would be reported as programmatic. An idle at 0×0 isn't reported, so wait for the next.
+        // A later move replaces the wait, so moves made at 0×0 don't pile up listeners.
+        lowerApiMove.current?.remove();
+        lowerApiMove.current = null;
+        if (moved) {
+          const lower = instance.addListener('idle', () => {
+            if (!coversArea(instance)) return;
+            lower.remove();
+            lowerApiMove.current = null;
+            apiMove.current = false;
+          });
+          lowerApiMove.current = lower;
+        } else apiMove.current = false;
       }
     };
     return {
       animateCamera: (camera, options) => animate(camera, options?.duration),
       fitBounds: async (coordinates, options) => {
+        // The fit depends on the container's size, which a map mounted while hidden only has later.
+        await currentMap();
         const { padding, minZoom, maxZoom } = latest.current;
         const insets =
           typeof options?.padding === 'number'
@@ -436,6 +470,19 @@ function readBounds(map: google.maps.Map): Bounds | undefined {
     northEast: fromGoogle(bounds.getNorthEast()),
     southWest: fromGoogle(bounds.getSouthWest()),
   };
+}
+
+// A hidden screen lays the map out at 0×0.
+function hasSize(el: HTMLElement | null): boolean {
+  return !!(el?.clientWidth && el.clientHeight);
+}
+
+// False for a map in a 0×0 container, whose bounds are a single point.
+function coversArea(map: google.maps.Map): boolean {
+  const bounds = readBounds(map);
+  if (!bounds) return false;
+  const { northEast: ne, southWest: sw } = bounds;
+  return ne.latitude !== sw.latitude && ne.longitude !== sw.longitude;
 }
 
 function cameraEvent(map: google.maps.Map, gesture: boolean): CameraEvent | undefined {

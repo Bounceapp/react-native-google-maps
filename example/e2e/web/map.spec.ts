@@ -140,13 +140,15 @@ test('buildingsEnabled and compassEnabled are accepted without errors', async ({
   expect(errors).toEqual([]);
 });
 
-// Inside the example's service area (AREA in src/stores.ts), not in its hole.
+// Inside the example's service area (AREA in src/helpers/stores.ts), not in its hole.
 const AREA_POINT = { latitude: 38.79, longitude: -9.18 };
 const CENTER = { latitude: 38.7223, longitude: -9.1393 };
+/** The bottom of the map's `padding` prop in MapScreen; the other sides are 0. */
+const PADDING_BOTTOM = 240;
 
 /**
- * Page pixel of a coordinate at the example's initial camera (zoom 12, centred on CENTER; web
- * doesn't apply `padding` to the camera).
+ * Page pixel of a coordinate at the example's initial camera: zoom 12, CENTER in the middle of
+ * the map minus its `padding`.
  */
 async function pixelOf(page: Page, c: { latitude: number; longitude: number }) {
   const box = (await page.getByTestId('map').boundingBox())!;
@@ -156,7 +158,7 @@ async function pixelOf(page: Page, c: { latitude: number; longitude: number }) {
     x: box.x + box.width / 2 + ((c.longitude - CENTER.longitude) / 360) * world,
     y:
       box.y +
-      box.height / 2 -
+      (box.height - PADDING_BOTTOM) / 2 -
       ((mercatorY(c.latitude) - mercatorY(CENTER.latitude)) / (2 * Math.PI)) * world,
   };
 }

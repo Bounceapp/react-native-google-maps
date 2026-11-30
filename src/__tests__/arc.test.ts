@@ -36,4 +36,29 @@ describe('arcCoordinates', () => {
     expect(middle.latitude).toBeCloseTo(1, 10);
     expect(middle.longitude).toBeCloseTo(5, 10);
   });
+
+  it('takes the short way across the antimeridian', () => {
+    // Fiji to Tonga: 3° apart across ±180, not 357° the other way round.
+    const points = arcCoordinates(
+      { latitude: -17, longitude: 178 },
+      { latitude: -18, longitude: -179 }
+    );
+    for (const point of points) {
+      expect(Math.abs(point.longitude)).toBeGreaterThan(177);
+      expect(point.latitude).toBeLessThan(-16);
+    }
+    expect(points[48]!.longitude).toBeCloseTo(-179, 10);
+  });
+
+  it('keeps longitudes within [-180, 180) next to the antimeridian', () => {
+    const points = arcCoordinates(
+      { latitude: 0, longitude: 179 },
+      { latitude: 20, longitude: 179 }
+    );
+    for (const point of points) {
+      expect(point.longitude).toBeGreaterThanOrEqual(-180);
+      expect(point.longitude).toBeLessThan(180);
+    }
+    expect(points[24]!.longitude).toBeCloseTo(-178.97, 1);
+  });
 });

@@ -1,6 +1,6 @@
 import ExpoModulesCore
 
-// Defaults live in src/internal/wire.ts, which always sends every field. The initialisers here only
+// Defaults live in src/components/lib/wire.ts, which always sends every field. The initialisers here only
 // let Expo build a record before filling it in. Fields without a sensible default are required, so
 // a missing one fails the call instead of putting a marker at 0,0.
 
@@ -63,7 +63,7 @@ enum FlexDirection: String, Enumerable {
   case column
 }
 
-/// One node of a marker's iconView, as src/internal/wire.ts's WireViewNode: a flat pre-order list.
+/// One node of a marker's iconView, as src/components/lib/wire.ts's WireViewNode: a flat pre-order list.
 struct MarkerViewNodeRecord: Record {
   @Field var type: ViewNodeType = .view
   @Field var childCount: Int = 0

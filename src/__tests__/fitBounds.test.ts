@@ -1,4 +1,4 @@
-import { fitBounds, worldX, worldY } from '../internal/fitBounds';
+import { fitBounds, worldX, worldY } from '../components/lib/fitBounds';
 
 const LISBON = [
   { latitude: 38.7369, longitude: -9.1427 }, // Saldanha

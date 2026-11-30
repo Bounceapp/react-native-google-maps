@@ -2,25 +2,6 @@ import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { View, type LayoutChangeEvent } from 'react-native';
 
-import { Differ, isEqual } from './internal/diff';
-import { fitBounds } from './internal/fitBounds';
-import { warnIfUnknownMapType } from './internal/mapType';
-import { Ready, unmountedError } from './internal/ready';
-import {
-  circleOptions,
-  polygonOptions,
-  polylineOptions,
-  WebMarkerLayer,
-  WebShapeLayer,
-} from './internal/webLayers';
-import {
-  toWireCircle,
-  toWireMarker,
-  toWirePolygon,
-  type WireCircle,
-  type WireMarker,
-  type WirePolygon,
-} from './internal/wire';
 import type {
   Bounds,
   Camera,
@@ -32,7 +13,26 @@ import type {
   MarkerData,
   PolygonData,
   PolylineData,
-} from './types';
+} from '../types';
+import { Differ, isEqual } from './lib/diff';
+import { fitBounds } from './lib/fitBounds';
+import { warnIfUnknownMapType } from './lib/mapType';
+import { Ready, unmountedError } from './lib/ready';
+import {
+  circleOptions,
+  polygonOptions,
+  polylineOptions,
+  WebMarkerLayer,
+  WebShapeLayer,
+} from './lib/webLayers';
+import {
+  toWireCircle,
+  toWireMarker,
+  toWirePolygon,
+  type WireCircle,
+  type WireMarker,
+  type WirePolygon,
+} from './lib/wire';
 
 let configuredKey: string | undefined;
 let warnedNoMapId = false;

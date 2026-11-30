@@ -9,7 +9,7 @@ import type {
   MarkerViewNode,
   PolygonData,
   PolylineData,
-} from '../types';
+} from '../../types';
 import { resolveIcon } from './resolveIcon';
 
 export type WireIcon = {

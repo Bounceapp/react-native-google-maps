@@ -4,7 +4,7 @@ import {
   toWirePolygon,
   toWirePolyline,
   toWireViewNodes,
-} from '../internal/wire';
+} from '../components/lib/wire';
 import type { MarkerViewNode } from '../types';
 
 jest.mock('react-native', () => ({

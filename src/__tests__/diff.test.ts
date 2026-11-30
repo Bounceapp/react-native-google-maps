@@ -1,4 +1,4 @@
-import { Differ, isEmptyDiff, isEqual } from '../internal/diff';
+import { Differ, isEmptyDiff, isEqual } from '../components/lib/diff';
 
 type Item = { id: string; value: number; nested?: { a: number[] } };
 type Wire = Item & { converted: true };

@@ -1,4 +1,4 @@
-import { decodePolyline } from '../internal/polyline';
+import { decodePolyline } from '../utils/polyline';
 
 describe('decodePolyline', () => {
   it('decodes the documented sample', () => {

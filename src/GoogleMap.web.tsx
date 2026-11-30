@@ -83,6 +83,8 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   // Starts raised: the initial load isn't a user gesture.
   const apiMove = useRef(true);
   const moving = useRef(false);
+  // Lowers apiMove on the idle after the latest programmatic move; one at a time.
+  const lowerApiMove = useRef<google.maps.MapsEventListener | null>(null);
 
   const syncMarkers = () => {
     if (!markerLayer.current || !markerDiffer.current) return;
@@ -117,8 +119,35 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     const listeners: google.maps.MapsEventListener[] = [];
     const p = latest.current;
     ready.reopen();
+
+    // Ready once the container has a size and the map has bounds for it, so bounds, camera reads
+    // and fits work, as native waits for a non-zero layout. Checked on every idle: one in a 0×0
+    // container comes with bounds that cover nothing, and one just as the container gets its size
+    // may still have them. Also checked on resize: a container hidden with display: none just
+    // before the first idle gets that idle with no size, and none when it is shown again.
+    let isReady = false;
+    const reportReady = () => {
+      const instance = map.current;
+      if (isReady || cancelled || !instance) return;
+      if (!hasSize(container.current) || !coversArea(instance)) return;
+      isReady = true;
+      apiMove.current = false;
+      // RN-web's onLayout may still be on its way.
+      measure();
+      ready.resolve();
+      syncMarkers();
+      syncPolylines();
+      syncPolygons();
+      syncCircles();
+      latest.current.onMapReady?.();
+    };
     const resizeObserver =
-      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => syncMarkers());
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => {
+            syncMarkers();
+            reportReady();
+          });
     resizeObserver?.observe(container.current!);
 
     load(p.apiKey, p.language).then(([{ Map }]) => {
@@ -178,26 +207,9 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
           moving.current = false;
           if (!event) return;
           latest.current.onCameraIdle?.(event);
-        })
+        }),
+        instance.addListener('idle', reportReady)
       );
-
-      // The first idle at a real size means the projection exists for it, so bounds, camera reads
-      // and fits work. A container with no size still gets an idle (unless it is display: none),
-      // then another once it has one; wait for that one, as native waits for a non-zero layout.
-      const readyListener = instance.addListener('idle', () => {
-        if (cancelled || !hasSize(container.current)) return;
-        readyListener.remove();
-        apiMove.current = false;
-        // The container is laid out by now; RN-web's onLayout may still be on its way.
-        measure();
-        ready.resolve();
-        syncMarkers();
-        syncPolylines();
-        syncPolygons();
-        syncCircles();
-        latest.current.onMapReady?.();
-      });
-      listeners.push(readyListener);
     });
 
     return () => {
@@ -205,6 +217,8 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       ready.close();
       resizeObserver?.disconnect();
       listeners.forEach((l) => l.remove());
+      lowerApiMove.current?.remove();
+      lowerApiMove.current = null;
       markerLayer.current?.clear();
       polylineLayer.current?.clear();
       polygonLayer.current?.clear();
@@ -268,12 +282,17 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
         // Leave the flag up until the idle event that follows this move. A move to the camera's
         // current position fires no idle at all, so lower it at once or every later gesture
         // would be reported as programmatic. An idle at 0×0 isn't reported, so wait for the next.
+        // A later move replaces the wait, so moves made at 0×0 don't pile up listeners.
+        lowerApiMove.current?.remove();
+        lowerApiMove.current = null;
         if (moved) {
           const lower = instance.addListener('idle', () => {
             if (!coversArea(instance)) return;
             lower.remove();
+            lowerApiMove.current = null;
             apiMove.current = false;
           });
+          lowerApiMove.current = lower;
         } else apiMove.current = false;
       }
     };

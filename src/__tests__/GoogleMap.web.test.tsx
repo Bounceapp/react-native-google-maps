@@ -44,6 +44,10 @@ class FakeMap {
     return { remove: () => this.listeners.get(name)?.delete(fn) };
   }
 
+  listenerCount(name: string) {
+    return this.listeners.get(name)?.size ?? 0;
+  }
+
   fire(name: string) {
     [...(this.listeners.get(name) ?? [])].forEach((fn) => fn());
   }
@@ -81,10 +85,14 @@ class FakeMap {
   getTilt() {
     return this.camera.tilt;
   }
+  /** Set while Maps JS still has the bounds of a 0×0 container that has just got its size. */
+  staleBounds = false;
+
   /** Like the real API: a point in a 0×0 container; display: none keeps the last bounds. */
   getBounds() {
     const { clientWidth, clientHeight, style } = this.element;
-    const span = (clientWidth && clientHeight) || style?.display === 'none' ? 1 : 0;
+    const span =
+      !this.staleBounds && ((clientWidth && clientHeight) || style?.display === 'none') ? 1 : 0;
     return { getNorthEast: () => latLng(span, span), getSouthWest: () => latLng(0, 0) };
   }
   setOptions() {}
@@ -294,6 +302,59 @@ describe('GoogleMap (web)', () => {
     expect(onMapReady).toHaveBeenCalledTimes(1);
     // 90° of longitude is a quarter of the world: 256 px wide at zoom 2.
     expect(map.getZoom()).toBeCloseTo(2);
+  });
+
+  it('reports ready when a screen hidden just before the first idle is shown again', async () => {
+    // Maps JS fires that idle with no container size, and no idle when the screen is shown.
+    const container = { clientWidth: 256, clientHeight: 256, style: { display: '' } };
+    const onMapReady = jest.fn();
+    const ref = createRef<GoogleMapRef>();
+    await act(async () => {
+      create(<GoogleMap ref={ref} initialCamera={CAMERA} onMapReady={onMapReady} />, {
+        createNodeMock: () => container,
+      });
+    });
+    await settle();
+    const map = FakeMap.instances[0]!;
+    Object.assign(container, { clientWidth: 0, clientHeight: 0, style: { display: 'none' } });
+    await act(async () => map.fire('idle'));
+    expect(onMapReady).not.toHaveBeenCalled();
+    const camera = ref.current!.getCamera();
+
+    Object.assign(container, { clientWidth: 256, clientHeight: 256, style: { display: '' } });
+    await act(async () => FakeResizeObserver.resize());
+    expect(onMapReady).toHaveBeenCalledTimes(1);
+    await expect(camera).resolves.toMatchObject({ zoom: CAMERA.zoom });
+  });
+
+  it('waits for bounds that cover an area before it reports ready', async () => {
+    // An idle can come just as a 0×0 container gets its size, before Maps JS has new bounds.
+    const container = { clientWidth: 0, clientHeight: 0 };
+    const { map, onMapReady } = await mount({}, container);
+    Object.assign(container, { clientWidth: 256, clientHeight: 256 });
+    map.staleBounds = true;
+    await act(async () => map.fire('idle'));
+    expect(onMapReady).not.toHaveBeenCalled();
+
+    map.staleBounds = false;
+    await act(async () => map.fire('idle'));
+    expect(onMapReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps one idle listener for programmatic moves made while laid out at 0×0', async () => {
+    const container = { clientWidth: 256, clientHeight: 256 };
+    const { ref, map, unmount } = await mount({}, container);
+    const listeners = map.listenerCount('idle');
+
+    Object.assign(container, { clientWidth: 0, clientHeight: 0 });
+    for (const zoom of [13, 14, 15]) {
+      await act(async () => ref.current!.animateCamera({ zoom }, { duration: 0 }));
+      await settle(); // the move's idle, at 0×0
+    }
+    expect(map.listenerCount('idle')).toBe(listeners + 1);
+
+    await unmount();
+    expect(map.listenerCount('idle')).toBe(0);
   });
 
   it('reports no camera events while the container has no size', async () => {

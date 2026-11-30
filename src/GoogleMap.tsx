@@ -213,7 +213,9 @@ export function GoogleMap({
       ref={nativeRef}
       {...props}
       onLayout={(e: LayoutChangeEvent) => {
-        size.current = e.nativeEvent.layout;
+        // A hidden screen is laid out at 0×0; keep the last real size for fits made meanwhile.
+        const { width, height } = e.nativeEvent.layout;
+        if (width && height) size.current = { width, height };
         props.onLayout?.(e);
       }}
       mapStyle={mapStyleJson}

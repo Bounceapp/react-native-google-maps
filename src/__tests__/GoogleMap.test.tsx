@@ -303,6 +303,27 @@ describe('GoogleMap (native)', () => {
       expect(camera.zoom).toBeCloseTo(12.5, 0);
     });
 
+    it('keeps the last real size when a hidden screen reports a 0×0 layout', async () => {
+      const ref = createRef<GoogleMapRef>();
+      await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);
+      await fire('onMapReady', { width: 400, height: 800 });
+      await act(async () =>
+        mockNative.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 0 } } })
+      );
+      await act(async () =>
+        ref.current!.fitBounds(
+          [
+            { latitude: 38.7, longitude: -9.2 },
+            { latitude: 38.74, longitude: -9.1 },
+          ],
+          { animated: false }
+        )
+      );
+      // 0.1° of longitude across 400 pt: log2(400 / (256 × 0.1 / 360)) ≈ 12.5.
+      const [camera] = mockNative.animateCamera.mock.calls[0] as [any, number];
+      expect(camera.zoom).toBeCloseTo(12.5, 0);
+    });
+
     it('uses the SDK default animation when no duration is given', async () => {
       const ref = createRef<GoogleMapRef>();
       await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);

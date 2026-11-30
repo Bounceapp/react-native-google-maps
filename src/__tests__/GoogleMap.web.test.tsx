@@ -20,7 +20,14 @@ class FakeMap {
   private listeners = new Map<string, Set<Listener>>();
   options: any;
 
-  constructor(_element: unknown, options: any) {
+  constructor(
+    private readonly element: {
+      clientWidth: number;
+      clientHeight: number;
+      style?: { display?: string };
+    },
+    options: any
+  ) {
     this.options = options;
     this.camera = {
       center: options.center,
@@ -74,8 +81,11 @@ class FakeMap {
   getTilt() {
     return this.camera.tilt;
   }
+  /** Like the real API: a point in a 0×0 container; display: none keeps the last bounds. */
   getBounds() {
-    return { getNorthEast: () => latLng(1, 1), getSouthWest: () => latLng(0, 0) };
+    const { clientWidth, clientHeight, style } = this.element;
+    const span = (clientWidth && clientHeight) || style?.display === 'none' ? 1 : 0;
+    return { getNorthEast: () => latLng(span, span), getSouthWest: () => latLng(0, 0) };
   }
   setOptions() {}
 }
@@ -129,7 +139,10 @@ const CAMERA = { center: { latitude: 38.72, longitude: -9.14 }, zoom: 12 };
 /** Lets pending promises and the fake's idle timers run. */
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 
-async function mount(extra: Partial<GoogleMapProps> = {}, node: object = {}) {
+async function mount(
+  extra: Partial<GoogleMapProps> = {},
+  node: object = { clientWidth: 256, clientHeight: 256 }
+) {
   const ref = createRef<GoogleMapRef>();
   const onCameraIdle = jest.fn();
   const onMapReady = jest.fn();
@@ -208,9 +221,9 @@ describe('GoogleMap (web)', () => {
     }
   });
 
-  it('fits bounds to the size the container has now, not the one it had while hidden', async () => {
-    // RN-web lays a hidden screen out at 0×0 and may report the real size only after the fit.
-    const container = { clientWidth: 0, clientHeight: 0 };
+  it('fits bounds to the size the container has now, not the one last measured', async () => {
+    // RN-web may report the new size only after the fit.
+    const container = { clientWidth: 128, clientHeight: 128 };
     const { ref, map } = await mount({}, container);
     container.clientWidth = 256;
     container.clientHeight = 256;
@@ -254,6 +267,97 @@ describe('GoogleMap (web)', () => {
     await settle();
     // 90° of longitude is a quarter of the world: 256 px wide at zoom 2.
     expect(map.getZoom()).toBeCloseTo(2);
+  });
+
+  it('waits for the container to have a size before it reports ready, as native does', async () => {
+    // Maps JS fires idle in a container with no size, unless it is display: none.
+    const container = { clientWidth: 0, clientHeight: 0 };
+    const { ref, map, onMapReady } = await mount({}, container);
+    expect(onMapReady).not.toHaveBeenCalled();
+    let fit!: Promise<void>;
+    await act(async () => {
+      fit = ref.current!.fitBounds(
+        [
+          { latitude: 0, longitude: -45 },
+          { latitude: 0, longitude: 45 },
+        ],
+        { animated: false }
+      );
+    });
+
+    // Maps JS fires another idle once the container has a size.
+    container.clientWidth = 256;
+    container.clientHeight = 256;
+    await act(async () => map.fire('idle'));
+    await act(async () => fit);
+    await settle();
+    expect(onMapReady).toHaveBeenCalledTimes(1);
+    // 90° of longitude is a quarter of the world: 256 px wide at zoom 2.
+    expect(map.getZoom()).toBeCloseTo(2);
+  });
+
+  it('reports no camera events while the container has no size', async () => {
+    // A map mounted or kept in a hidden screen still gets bounds_changed and idle at 0×0.
+    const container = { clientWidth: 0, clientHeight: 0 };
+    const onCameraMoveStart = jest.fn();
+    const { map, onCameraIdle, onMapReady } = await mount({ onCameraMoveStart }, container);
+    await act(async () => {
+      map.fire('bounds_changed');
+      map.fire('idle');
+    });
+    expect(onCameraMoveStart).not.toHaveBeenCalled();
+    expect(onCameraIdle).not.toHaveBeenCalled();
+
+    container.clientWidth = 256;
+    container.clientHeight = 256;
+    await act(async () => {
+      map.fire('bounds_changed');
+      map.fire('idle');
+    });
+    expect(onCameraMoveStart).toHaveBeenCalledTimes(1);
+    expect(onCameraIdle).toHaveBeenCalledTimes(1);
+    expect(onMapReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the end of a move made as the screen is hidden with display: none', async () => {
+    // Maps JS fires that move's idle with no container size but real bounds, and nothing on show.
+    const container = { clientWidth: 256, clientHeight: 256, style: { display: '' } };
+    const onCameraMoveStart = jest.fn();
+    const { map, onCameraIdle } = await mount({ onCameraMoveStart }, container);
+    await act(async () => map.fire('bounds_changed'));
+    expect(onCameraMoveStart).toHaveBeenCalledTimes(1);
+
+    Object.assign(container, { clientWidth: 0, clientHeight: 0, style: { display: 'none' } });
+    await act(async () => map.fire('idle'));
+    expect(onCameraIdle).toHaveBeenCalledTimes(1);
+
+    Object.assign(container, { clientWidth: 256, clientHeight: 256, style: { display: '' } });
+    await act(async () => map.drag());
+    expect(onCameraMoveStart).toHaveBeenCalledTimes(2);
+    expect(onCameraIdle).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports the end of a move made as the screen is laid out at 0×0 once it is back', async () => {
+    // Maps JS fires that move's idle with bounds that cover nothing, then again on show.
+    const container = { clientWidth: 256, clientHeight: 256 };
+    const onCameraMoveStart = jest.fn();
+    const { map, onCameraIdle } = await mount({ onCameraMoveStart }, container);
+    await act(async () => map.fire('bounds_changed'));
+
+    Object.assign(container, { clientWidth: 0, clientHeight: 0 });
+    await act(async () => {
+      map.fire('bounds_changed');
+      map.fire('idle');
+    });
+    expect(onCameraIdle).not.toHaveBeenCalled();
+
+    Object.assign(container, { clientWidth: 256, clientHeight: 256 });
+    await act(async () => {
+      map.fire('bounds_changed');
+      map.fire('idle');
+    });
+    expect(onCameraMoveStart).toHaveBeenCalledTimes(1);
+    expect(onCameraIdle).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the last real size when a hidden screen reports a 0×0 layout', async () => {
@@ -325,6 +429,30 @@ describe('GoogleMap (web)', () => {
     expect(onCameraIdle).toHaveBeenLastCalledWith(
       expect.objectContaining({ gesture: false, camera: expect.objectContaining({ zoom: 14 }) })
     );
+
+    await act(async () => map.drag());
+    expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+  });
+
+  it('reports a programmatic move whose idle comes while the screen is laid out at 0×0 as programmatic', async () => {
+    // Maps JS fires that move's idle with bounds that cover nothing, then again once it has a size.
+    const container = { clientWidth: 256, clientHeight: 256 };
+    const onCameraMoveStart = jest.fn();
+    const { ref, map, onCameraIdle } = await mount({ onCameraMoveStart }, container);
+    await act(async () => ref.current!.animateCamera({ zoom: 14 }, { duration: 0 }));
+    expect(onCameraMoveStart).toHaveBeenLastCalledWith({ gesture: false });
+
+    Object.assign(container, { clientWidth: 0, clientHeight: 0 });
+    await settle(); // the move's idle, at 0×0
+    expect(onCameraIdle).not.toHaveBeenCalled();
+
+    Object.assign(container, { clientWidth: 256, clientHeight: 256 });
+    await act(async () => {
+      map.fire('bounds_changed');
+      map.fire('idle');
+    });
+    expect(onCameraIdle).toHaveBeenCalledTimes(1);
+    expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: false }));
 
     await act(async () => map.drag());
     expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));

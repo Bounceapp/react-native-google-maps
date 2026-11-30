@@ -165,7 +165,7 @@ beforeEach(() => {
   (globalThis as any).google = {
     maps: {
       Map: FakeMap,
-      marker: { AdvancedMarkerElement: FakeMarker },
+      marker: { AdvancedMarkerElement: FakeMarker, PinElement: class {} },
       ControlPosition: { TOP_LEFT: 1, TOP_RIGHT: 3, LEFT_BOTTOM: 6, RIGHT_BOTTOM: 9 },
       RenderingType: { RASTER: 'RASTER', VECTOR: 'VECTOR' },
       event: {

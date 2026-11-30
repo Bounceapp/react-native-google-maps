@@ -98,11 +98,8 @@ export class WebMarkerLayer {
       previous.icon?.width !== data.icon?.width ||
       previous.icon?.height !== data.icon?.height ||
       !isDeepEqual(previous.iconView, data.iconView);
-    if (iconChanged) {
-      // The marker's child is its content; with none, it shows the default pin.
-      const element = hasView ? iconViewElement(data.iconView) : data.icon ? image(data) : null;
-      marker.replaceChildren(...(element ? [element] : []));
-    }
+    // The marker's child is its content.
+    if (iconChanged) marker.replaceChildren(iconElement(data));
     const content = contentOf(marker);
     if (content) {
       // AdvancedMarkerElement anchors content at its bottom centre; shift it to our anchor. A
@@ -179,10 +176,20 @@ export class WebMarkerLayer {
   }
 }
 
-/** The element a marker shows: its child, set by `update`. */
+/** The element a marker shows: its child, set by `update` (a pin when it has no icon). */
 function contentOf(marker: google.maps.marker.AdvancedMarkerElement): HTMLElement | null {
   const child = marker.firstElementChild;
   return child instanceof HTMLElement ? child : null;
+}
+
+/**
+ * The element a marker shows. Without an icon, the default pin, as an explicit child: the pin Maps
+ * JS shows for a childless marker isn't one, so it couldn't be styled or animated.
+ */
+function iconElement(data: WireMarker): HTMLElement {
+  if (data.iconView.length > 0) return iconViewElement(data.iconView);
+  if (data.icon) return image(data);
+  return new google.maps.marker.PinElement();
 }
 
 function image(data: WireMarker): HTMLImageElement {

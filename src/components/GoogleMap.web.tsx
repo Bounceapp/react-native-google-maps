@@ -85,6 +85,11 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   const moving = useRef(false);
   // Lowers apiMove on the idle after the latest programmatic move; one at a time.
   const lowerApiMove = useRef<google.maps.MapsEventListener | null>(null);
+  // The container's size at the last idle, whether the move in progress is a user's, and whether
+  // the user is dragging the map (a drag is a gesture whatever the size).
+  const idleSize = useRef({ width: 0, height: 0 });
+  const gesture = useRef(false);
+  const dragging = useRef(false);
 
   const syncMarkers = () => {
     if (!markerLayer.current || !markerDiffer.current) return;
@@ -201,12 +206,28 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
         instance.addListener('bounds_changed', () => {
           if (moving.current || !coversArea(instance)) return;
           moving.current = true;
-          latest.current.onCameraMoveStart?.({ gesture: !apiMove.current });
+          const { width, height } = measure();
+          // A resized container changes the bounds too, and isn't the user's doing.
+          gesture.current =
+            !apiMove.current &&
+            (dragging.current ||
+              (width === idleSize.current.width && height === idleSize.current.height));
+          latest.current.onCameraMoveStart?.({ gesture: gesture.current });
+        }),
+        // A drag can start before a resize's move ends, or after the size changed with no idle
+        // (a screen shown again): it joins that move, which then ends as the user's.
+        instance.addListener('dragstart', () => {
+          dragging.current = true;
+          gesture.current = true;
+        }),
+        instance.addListener('dragend', () => {
+          dragging.current = false;
         }),
         instance.addListener('idle', () => {
           if (!coversArea(instance)) return;
-          const event = cameraEvent(instance, !apiMove.current);
+          const event = cameraEvent(instance, gesture.current && !apiMove.current);
           moving.current = false;
+          idleSize.current = measure();
           if (!event) return;
           latest.current.onCameraIdle?.(event);
         }),

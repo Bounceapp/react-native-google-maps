@@ -120,6 +120,8 @@ class FakeMarker {
     FakeMarker.instances.push(this);
   }
   addEventListener() {}
+  replaceChildren() {}
+  firstElementChild = null;
 }
 
 /** jsdom has no ResizeObserver. */

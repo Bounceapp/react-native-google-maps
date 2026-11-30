@@ -16,11 +16,21 @@ class FakeAdvancedMarker extends EventTarget {
   title = '';
   gmpClickable = true;
   collisionBehavior: string | undefined;
-  content: HTMLElement | null = null;
+  private readonly host = document.createElement('div');
   constructor(options: { map: unknown }) {
     super();
     this.map = options.map;
     created.push(this);
+  }
+  replaceChildren(...nodes: Node[]) {
+    this.host.replaceChildren(...nodes);
+  }
+  get firstElementChild() {
+    return this.host.firstElementChild;
+  }
+  /** The element the marker shows, for assertions. */
+  get content() {
+    return this.host.firstElementChild as HTMLElement | null;
   }
 }
 class FakeShape {

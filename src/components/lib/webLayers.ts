@@ -99,16 +99,19 @@ export class WebMarkerLayer {
       previous.icon?.height !== data.icon?.height ||
       !isDeepEqual(previous.iconView, data.iconView);
     if (iconChanged) {
-      marker.content = hasView ? iconViewElement(data.iconView) : data.icon ? image(data) : null;
+      // The marker's child is its content; with none, it shows the default pin.
+      const element = hasView ? iconViewElement(data.iconView) : data.icon ? image(data) : null;
+      marker.replaceChildren(...(element ? [element] : []));
     }
-    if (marker.content instanceof HTMLElement) {
+    const content = contentOf(marker);
+    if (content) {
       // AdvancedMarkerElement anchors content at its bottom centre; shift it to our anchor. A
       // view's size is only known after layout, so it shifts by percentages of its own size.
       const transform = hasView
         ? `translate(${(0.5 - data.anchorX) * 100}%, ${(1 - data.anchorY) * 100}%) rotate(${data.rotation}deg)`
         : `translate(${(0.5 - data.anchorX) * (data.icon?.width ?? 0)}px, ${(1 - data.anchorY) * (data.icon?.height ?? 0)}px) rotate(${data.rotation}deg)`;
-      marker.content.style.transform = transform;
-      marker.content.style.opacity = String(data.opacity);
+      content.style.transform = transform;
+      content.style.opacity = String(data.opacity);
       // A change to what an appear animation drives lands at once, not when the animation (still
       // running towards the old values) ends.
       if (
@@ -119,16 +122,16 @@ export class WebMarkerLayer {
               previous.anchorY !== data.anchorY ||
               previous.rotation !== data.rotation)))
       ) {
-        this.appearing.get(marker.content)?.cancel();
+        this.appearing.get(content)?.cancel();
       }
       if (!previous) {
         const appear =
           data.appearAnimation === 'pop'
-            ? pop(marker.content, transform, data)
+            ? pop(content, transform, data)
             : data.appearAnimation === 'fade'
-              ? fadeIn(marker.content, data)
+              ? fadeIn(content, data)
               : undefined;
-        if (appear) this.appearing.set(marker.content, appear);
+        if (appear) this.appearing.set(content, appear);
       }
     }
   }
@@ -139,7 +142,7 @@ export class WebMarkerLayer {
     this.markers.delete(id);
     if (this.hovered === id) this.setHovered(null);
     const animation =
-      entry.data.disappearAnimation === 'fade' ? fadeOut(entry.marker.content) : null;
+      entry.data.disappearAnimation === 'fade' ? fadeOut(contentOf(entry.marker)) : null;
     if (!animation) {
       entry.marker.map = null;
       return;
@@ -174,6 +177,12 @@ export class WebMarkerLayer {
     this.markers.set(id, back);
     return back;
   }
+}
+
+/** The element a marker shows: its child, set by `update`. */
+function contentOf(marker: google.maps.marker.AdvancedMarkerElement): HTMLElement | null {
+  const child = marker.firstElementChild;
+  return child instanceof HTMLElement ? child : null;
 }
 
 function image(data: WireMarker): HTMLImageElement {
@@ -224,8 +233,8 @@ function fadeIn(element: HTMLElement, data: WireMarker): Animation | undefined {
  * animation on the compositor. No `will-change`: promoting every marker to its own layer cost more
  * than it saved when measured (docs/DESIGN.md).
  */
-function fadeOut(element: Node | null | undefined): Animation | null {
-  if (!(element instanceof HTMLElement) || typeof element.animate !== 'function') return null;
+function fadeOut(element: HTMLElement | null): Animation | null {
+  if (!element || typeof element.animate !== 'function') return null;
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
   // From the opacity shown now, which an appear animation may still be running.
   return element.animate([{ opacity: getComputedStyle(element).opacity || '1' }, { opacity: 0 }], {

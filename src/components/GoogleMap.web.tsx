@@ -186,11 +186,13 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     load(p.apiKey, p.language).then(([{ Map }]) => {
       if (cancelled || !container.current) return;
       // The initial target, like any other, goes in the middle of the view minus the padding prop.
-      // The rendering type isn't known yet: only a map with a mapId can be a rotating vector map.
+      // The rendering type isn't known yet: only a map with a mapId can be a rotating vector map,
+      // so shift with the bearing then, and fix it below if the map turns out raster.
       const zoom = clampWebZoom(p.initialCamera.zoom, p.minZoom, p.maxZoom);
       const bearing = p.mapId ? (p.initialCamera.bearing ?? 0) : 0;
+      const padding = toInsets(p.padding);
       const instance = new Map(container.current, {
-        center: toGoogle(padCenter(p.initialCamera.center, zoom, bearing, toInsets(p.padding))),
+        center: toGoogle(padCenter(p.initialCamera.center, zoom, bearing, padding)),
         zoom: p.initialCamera.zoom,
         heading: p.initialCamera.bearing ?? 0,
         tilt: p.initialCamera.tilt ?? 0,
@@ -201,6 +203,20 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
         ...dynamicOptions(p),
       });
       map.current = instance;
+      // A map with a mapId falls back to raster without WebGL 2, and a raster map stays north-up:
+      // shift the initial target again north-up, unless the user or a call has moved the map.
+      if (bearing % 360 !== 0 && !isZeroInsets(padding)) {
+        const moves = moveCount.current;
+        listeners.push(
+          google.maps.event.addListenerOnce(instance, 'renderingtype_changed', () => {
+            if (instance.getRenderingType() !== google.maps.RenderingType.RASTER) return;
+            if (moveCount.current !== moves) return;
+            apiMove.current = true;
+            lowerApiMoveOnIdle(instance);
+            instance.setCenter(toGoogle(padCenter(p.initialCamera.center, zoom, 0, padding)));
+          })
+        );
+      }
       markerLayer.current = new WebMarkerLayer(
         instance,
         (id) => latest.current.onMarkerPress?.({ id }),

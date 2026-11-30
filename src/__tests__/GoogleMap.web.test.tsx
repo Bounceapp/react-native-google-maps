@@ -66,6 +66,10 @@ class FakeMap {
     setTimeout(() => this.fire('idle'), 0);
   }
 
+  setCenter(center: { lat: number; lng: number }) {
+    this.moveCamera({ ...this.camera, center });
+  }
+
   /** A user pan, in Maps JS's event order. */
   drag() {
     this.fire('dragstart');
@@ -88,8 +92,14 @@ class FakeMap {
     return this.camera.tilt;
   }
   /** Vector with a mapId, as the real API reports once a vector map has loaded. */
+  renderingType: string | undefined;
   getRenderingType() {
-    return this.options.mapId ? 'VECTOR' : 'RASTER';
+    return this.renderingType ?? (this.options.mapId ? 'VECTOR' : 'RASTER');
+  }
+  /** As Maps JS does once it knows the type, e.g. a mapId map falling back to raster. */
+  setRenderingType(type: string) {
+    this.renderingType = type;
+    this.fire('renderingtype_changed');
   }
   /** Set while Maps JS still has the bounds of a 0×0 container that has just got its size. */
   staleBounds = false;
@@ -143,6 +153,7 @@ beforeEach(() => {
             listener.remove();
             fn();
           });
+          return listener;
         },
       },
     },
@@ -793,6 +804,28 @@ describe('GoogleMap (web)', () => {
     );
     expect(map.camera.center.lat).toBeCloseTo(0, 2);
     expect(map.camera.center.lng).toBeCloseTo(-90, 2);
+  });
+
+  it('shifts the initial camera of a mapId map that falls back to raster north-up', async () => {
+    const initialCamera = { ...CAMERA, bearing: 90 };
+    const { ref, map } = await mount({ mapId: 'vector', initialCamera, padding: BOTTOM_128 });
+    // Shifted with the bearing while the type is unknown.
+    expect(map.options.center.lat).toBeCloseTo(CAMERA.center.latitude, 6);
+    await act(async () => map.setRenderingType('RASTER'));
+    expect(map.camera.center.lat).toBeLessThan(CAMERA.center.latitude);
+    expect(map.camera.center.lng).toBeCloseTo(CAMERA.center.longitude, 6);
+    const { center } = await ref.current!.getCamera();
+    expect(center.latitude).toBeCloseTo(CAMERA.center.latitude, 6);
+    expect(center.longitude).toBeCloseTo(CAMERA.center.longitude, 6);
+  });
+
+  it("doesn't move a map with a mapId that falls back to raster after the user moved it", async () => {
+    const initialCamera = { ...CAMERA, bearing: 90 };
+    const { map } = await mount({ mapId: 'vector', initialCamera, padding: BOTTOM_128 });
+    map.drag();
+    const dragged = { ...map.camera.center };
+    await act(async () => map.setRenderingType('RASTER'));
+    expect(map.camera.center).toEqual(dragged);
   });
 
   it('shifts the centre at the zoom the map will show, within maxZoom', async () => {

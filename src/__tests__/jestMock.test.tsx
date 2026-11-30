@@ -64,6 +64,15 @@ describe('Jest mock of GoogleMap', () => {
     expect(await ref.current!.getCamera()).toEqual({ ...CAMERA, zoom: 15, bearing: 0, tilt: 0 });
   });
 
+  it('getCamera returns a copy, so mutating it does not change the next result', async () => {
+    const ref = createRef<GoogleMapRef>();
+    await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);
+    const first = await ref.current!.getCamera();
+    first.zoom = 1;
+    first.center.latitude = 0;
+    expect(await ref.current!.getCamera()).toEqual({ ...CAMERA, bearing: 0, tilt: 0 });
+  });
+
   it('getBounds returns the camera center as both corners', async () => {
     const ref = createRef<GoogleMapRef>();
     await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);
@@ -85,7 +94,11 @@ describe('Jest mock of GoogleMap', () => {
       jest.doMock('expo', () => {
         throw new Error('the mock must not load the native view');
       });
-      expect(() => require('../jest')).not.toThrow();
+      try {
+        expect(() => require('../jest')).not.toThrow();
+      } finally {
+        jest.dontMock('expo');
+      }
     });
   });
 });

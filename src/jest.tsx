@@ -27,7 +27,7 @@ export function GoogleMap({
         camera.current = { ...camera.current!, ...next };
       },
       fitBounds: async () => {},
-      getCamera: async () => camera.current!,
+      getCamera: async () => ({ ...camera.current!, center: { ...camera.current!.center } }),
       getBounds: async () => ({
         northEast: camera.current!.center,
         southWest: camera.current!.center,

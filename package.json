@@ -85,6 +85,8 @@
     "ios",
     "expo-module.config.json",
     "app.plugin.js",
+    "jest.js",
+    "jest.d.ts",
     "plugin",
     "!**/__tests__",
     "!android/build",

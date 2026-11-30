@@ -324,6 +324,28 @@ those today, react-native-maps is the better choice.
 Polylines, polygons and circles are not tappable on any platform: a tap on one is a map press
 (`onPress`).
 
+## Testing
+
+The library has native code, so Jest needs a stand-in. Map it to the bundled mock, a plain `View`
+that never loads the native view (add the line to your Jest config):
+
+```js
+moduleNameMapper: { '^@bounceapp/react-native-google-maps$': '@bounceapp/react-native-google-maps/jest' },
+```
+
+Markers render as pressable children, found by `accessibilityLabel` (or `id` when it has none).
+The mock never fires `onMapReady` or the camera events by itself; fire them on the map, which
+has `testID="google-map"` unless you set one:
+
+```tsx
+await render(<Screen />);
+await fireEvent(screen.getByTestId('google-map'), 'mapReady'); // calls onMapReady
+await fireEvent.press(screen.getByLabelText('Store 7')); // calls onMarkerPress({ id })
+```
+
+`ref.getCamera()` returns `initialCamera` plus what `animateCamera` merged, and `getBounds()`
+returns the camera center as both corners. `fitBounds()` changes nothing.
+
 ## Development
 
 Node is pinned in `.tool-versions` (`mise install`) and pnpm in `package.json` (`corepack

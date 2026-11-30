@@ -267,6 +267,7 @@ AGENTS.md), with no availability checks needed, in Swift 6 mode too.
 | Layer | Tool | Covers |
 |---|---|---|
 | JS unit | Jest | diffing, normalisation, prop mapping, web adapter (mocked `google.maps`) |
+| Consumer Jest mock | `src/jest.tsx`, published as `@bounceapp/react-native-google-maps/jest` | a `View` with pressable markers and a fake camera, importing nothing native; kept out of `index.ts` |
 | Android unit | JUnit (plain JVM) | marker registry, hit testing, icon sizes, lifecycle state machine, lifecycle wiring (`MapHostWiring`: detach debounce, host observer, drop) |
 | iOS unit | XCTest | marker registry, icon cache keys |
 | E2E native | Maestro on the example app | render, marker tap, camera commands, navigation push/pop |

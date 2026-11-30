@@ -15,10 +15,11 @@ name: Polygons and circles render and let taps through to the map
     visible:
       text: ".*shapes:2.*"
     timeout: 5000
-# Inside the service area's outline (not its hole), north of every store. Shapes aren't tappable,
-# so this is a map press, which clears the focus.
+# Inside the service area's outline (not its hole), north of every store, with the camera's target
+# in the middle of the map minus its 240 dp bottom padding. Shapes aren't tappable, so this is a
+# map press, which clears the focus.
 - tapOn:
-    point: "20%,23%"
+    point: "20%,17%"
 - extendedWaitUntil:
     visible:
       text: ".*focused:- event:press.*"

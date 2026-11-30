@@ -176,8 +176,21 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
       // onMapReady promises that the camera and bounds are readable and that ref commands run at
       // once. A ready map alone doesn't give that: the projection needs the view's size too.
       awaitLaidOut()
+      padInitialCamera()
       dispatchMapReady()
     }
+  }
+
+  /**
+   * Puts the initial camera's target in the middle of the view minus the padding prop, as iOS and
+   * web do. The SDK leaves it in the middle of the whole view: setPadding doesn't move the camera,
+   * and the padding is set before the view has a size.
+   */
+  private fun padInitialCamera() {
+    val map = map ?: return
+    val camera = initialCamera ?: return
+    if (applied.padding.orEmpty().all { it == 0 }) return
+    map.moveCamera(CameraUpdateFactory.newCameraPosition(padded(cameraPosition(camera, null), null, map)))
   }
 
   private fun setUpMap(map: GoogleMap) {

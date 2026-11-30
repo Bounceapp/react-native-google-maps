@@ -11,6 +11,14 @@ name: A padded animateCamera puts its centre in the middle of the view minus the
     visible:
       text: ".*padded:100@[23]\\.00.*"
     timeout: 5000
+# The same move without the padding option: only the map's padding prop applies, so the target
+# lands on the centre itself. Android must clamp the zoom for the prop too.
+- tapOn:
+    id: prop-out
+- extendedWaitUntil:
+    visible:
+      text: ".*padded:0@[23]\\.00.*"
+    timeout: 5000
 # Zoom 25 is above every map's top limit. This one jumps.
 - tapOn:
     id: padded-in

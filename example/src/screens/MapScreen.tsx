@@ -147,11 +147,16 @@ export function MapScreen({ navigation, route }: Props) {
   const [padded, setPadded] = useState('-');
   // Whether getCamera, read as soon as an animated move resolves, is where the move went.
   const [settled, setSettled] = useState('-');
-  const paddedMove = async (zoom: number, duration: number) => {
+  // Without `withPadding`, only the map's padding prop applies, so the target should land on the
+  // centre itself (0).
+  const paddedMove = async (zoom: number, duration: number, withPadding = true) => {
     const center = stores[0]!.coordinate;
     await mapRef.current!.animateCamera(
       { center, zoom, bearing: 0 },
-      { duration, padding: { top: 0, right: 0, bottom: PADDED_BOTTOM, left: 0 } }
+      {
+        duration,
+        padding: withPadding ? { top: 0, right: 0, bottom: PADDED_BOTTOM, left: 0 } : undefined,
+      }
     );
     const camera = await mapRef.current!.getCamera();
     const worldSize = 256 * 2 ** camera.zoom;
@@ -400,6 +405,11 @@ export function MapScreen({ navigation, route }: Props) {
               the map shows, or it is the wrong size. One animates, one jumps. */}
           <Button title="Padded out" testID="padded-out" onPress={() => void paddedMove(0, 300)} />
           <Button title="Padded in" testID="padded-in" onPress={() => void paddedMove(25, 0)} />
+          <Button
+            title="Prop out"
+            testID="prop-out"
+            onPress={() => void paddedMove(0, 300, false)}
+          />
           <Button
             title="Settle"
             testID="settle"

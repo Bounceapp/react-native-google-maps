@@ -5,6 +5,7 @@ import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.ln
+import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -30,7 +31,11 @@ internal fun padCenter(center: LatLng, zoom: Double, bearing: Double, insets: In
   val worldSize = TILE_SIZE * 2.0.pow(zoom)
   val x = (center.longitude + 180) / 360 - wx / worldSize
   val y = worldY(center.latitude) - wy / worldSize
-  return LatLng(Math.toDegrees(atan(sinh(PI * (1 - 2 * y)))), x * 360 - 180)
+  // Within the Mercator limits, as a shift can go past a pole, and wrapped to [-180, 180), as it
+  // can cross the antimeridian (LatLng wraps too; done here so all three platforms match).
+  val latitude = Math.toDegrees(atan(sinh(PI * (1 - 2 * y)))).coerceIn(-MAX_LATITUDE, MAX_LATITUDE)
+  val longitude = ((x * 360) % 360 + 360) % 360 - 180
+  return LatLng(latitude, longitude)
 }
 
 /**
@@ -50,10 +55,16 @@ internal fun clampZoom(
 }
 
 /**
- * How far above `minZoomLevel` a view's real floor can sit. Seen: 1 (3 for 2, on a Pixel emulator).
- * Kept wider, as the floor grows with the view's size.
+ * A zoom the view's real floor doesn't reach, so a move at or above it can skip the probe. The
+ * floor has been seen 1 above `minZoomLevel` (3 for 2 on a Pixel emulator), and it grows with the
+ * view's size. So the bound is 3 above `minZoomLevel`, raised for a view so large that one more
+ * than the zoom whose world spans its longest side, in pixels, is higher.
  */
-internal const val FLOOR_MARGIN = 3.0
+internal fun floorBound(minZoomLevel: Double, widthPx: Int, heightPx: Int): Double {
+  val longest = max(widthPx, heightPx)
+  val covering = if (longest > 0) log2(longest / TILE_SIZE) else 0.0
+  return max(minZoomLevel + 3, covering + 1)
+}
 
 /** 0 at the northern Mercator limit, 1 at the southern one. */
 private fun worldY(latitude: Double): Double {

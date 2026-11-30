@@ -238,6 +238,29 @@ describe('GoogleMap (web)', () => {
     }
   });
 
+  it('animates across the antimeridian the short way round', async () => {
+    const frames: FrameRequestCallback[] = [];
+    const original = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (cb) => frames.push(cb);
+    try {
+      const { ref, map } = await mount({
+        initialCamera: { center: { latitude: 0, longitude: 179.5 }, zoom: 8 },
+      });
+      const animation = ref.current!.animateCamera(
+        { center: { latitude: 0, longitude: -179.5 } },
+        { duration: 1000 }
+      );
+      await settle(); // up to the first frame request
+      frames.shift()!(performance.now() + 500);
+      // Halfway, at the antimeridian, not over Greenwich.
+      expect(Math.abs(map.getCenter().lng())).toBeCloseTo(180, 0);
+      frames.shift()!(performance.now() + 2000);
+      await animation;
+    } finally {
+      globalThis.requestAnimationFrame = original;
+    }
+  });
+
   it('stops a running animation when a later command moves the camera, like native', async () => {
     const frames: FrameRequestCallback[] = [];
     const original = globalThis.requestAnimationFrame;
@@ -256,6 +279,43 @@ describe('GoogleMap (web)', () => {
     } finally {
       globalThis.requestAnimationFrame = original;
     }
+  });
+
+  it('stops a running animation when the user drags, like Android', async () => {
+    const frames: FrameRequestCallback[] = [];
+    const original = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (cb) => frames.push(cb);
+    try {
+      const { ref, map, onCameraIdle } = await mount();
+      const move = ref.current!.animateCamera({ zoom: 16 }, { duration: 1000 });
+      await settle(); // up to the first frame request
+      await act(async () => map.drag());
+      const dragged = { ...map.camera };
+      const end = performance.now() + 2000;
+      while (frames.length) frames.shift()!(end);
+      // It settles where the drag left the camera, and the move ends as the user's.
+      await expect(move).resolves.toBeUndefined();
+      expect(map.camera).toEqual(dragged);
+      expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+    } finally {
+      globalThis.requestAnimationFrame = original;
+    }
+  });
+
+  it('ends at an animateCamera asked for right after a fitBounds, like native', async () => {
+    const { ref, map } = await mount();
+    await act(async () => {
+      const fit = ref.current!.fitBounds(
+        [
+          { latitude: 0, longitude: -45 },
+          { latitude: 0, longitude: 45 },
+        ],
+        { animated: false }
+      );
+      const move = ref.current!.animateCamera({ zoom: 5 }, { duration: 0 });
+      await Promise.all([fit, move]);
+    });
+    expect(map.getZoom()).toBe(5);
   });
 
   it('fits bounds to the size the container has now, not the one last measured', async () => {

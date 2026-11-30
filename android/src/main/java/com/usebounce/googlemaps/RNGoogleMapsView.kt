@@ -669,7 +669,8 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   suspend fun animateCamera(camera: CameraRecord, duration: Double, padding: InsetsRecord?) {
     val map = map ?: throw MapNotReadyException()
     var position = cameraPosition(camera, map.cameraPosition)
-    if (padding != null) position = padded(position, padding, map)
+    // The map's padding prop needs the zoom clamp too, even for a move that adds no padding.
+    if (padding != null || applied.padding.orEmpty().any { it != 0 }) position = padded(position, padding, map)
     val update = CameraUpdateFactory.newCameraPosition(position)
     if (duration == 0.0) return map.moveCamera(update)
     // A child of the view's scope, so dropping the view ends the call: nothing says the SDK calls
@@ -694,19 +695,19 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   /**
-   * [position] at the zoom the map will show, with its target shifted by [padding] at that zoom.
-   * The SDK clamps a zoom about the view's centre, not the padded one, so we clamp first
+   * [position] at the zoom the map will show, with its target shifted by [padding] (if any) at that
+   * zoom. The SDK clamps a zoom about the view's centre, not the padded one, so we clamp first
    * (docs/DESIGN.md, "Camera padding").
    */
-  private fun padded(position: CameraPosition, padding: InsetsRecord, map: GoogleMap): CameraPosition {
+  private fun padded(position: CameraPosition, padding: InsetsRecord?, map: GoogleMap): CameraPosition {
     val min = map.minZoomLevel.toDouble()
     val max = map.maxZoomLevel.toDouble()
     var zoom = clampZoom(position.zoom.toDouble(), min..max, applied.minZoom, applied.maxZoom)
     // Moves further in skip the probe, as no floor can reach them.
-    if (zoom < min + FLOOR_MARGIN) {
+    if (zoom < floorBound(min, width, height)) {
       zoom = clampZoom(zoom, zoomFloor(map, min).toDouble()..max, applied.minZoom, applied.maxZoom)
     }
-    val target = padCenter(position.target, zoom, position.bearing.toDouble(), padding)
+    val target = padding?.let { padCenter(position.target, zoom, position.bearing.toDouble(), it) } ?: position.target
     return CameraPosition(target, zoom.toFloat(), position.tilt, position.bearing)
   }
 

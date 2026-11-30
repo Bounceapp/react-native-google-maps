@@ -129,12 +129,15 @@ export function worldY(lat: number): number {
   return 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI);
 }
 
+/** Wrapped to [-180, 180), as Android's `LatLng` does: a shift can cross the antimeridian. */
 function longitude(x: number): number {
-  return x * 360 - 180;
+  return ((((x * 360) % 360) + 360) % 360) - 180;
 }
 
+/** Within the Mercator limits, which no SDK shows past: a shift can go beyond a pole. */
 function latitude(y: number): number {
-  return (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
+  const degrees = (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
+  return clamp(degrees, -MAX_LATITUDE, MAX_LATITUDE);
 }
 
 function clamp(value: number, min: number, max: number): number {

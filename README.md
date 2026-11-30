@@ -321,7 +321,7 @@ those today, react-native-maps is the better choice.
 | `mapStyle` | ignored when `mapId` is set | same | same, and markers need a `mapId`, so a styled map with markers uses cloud styling |
 | `mapType` | ✅ | ✅ | ✅ (with a `mapId`, satellite and hybrid switch to raster rendering and take a moment to load) |
 | `supportsVectorMaps()` | always `true` | always `true` | `true` when the browser passes Maps JS's own vector check (WebGL 2 on a GPU not on its blocklist; raster with only WebGL 1 or a software renderer), checked once. A few rare GPUs it blocks are left out. `false` in a server render |
-| `animateCamera` during a gesture | the gesture stops it and the promise settles | the SDK animates on; the promise settles at the end | not measured |
+| `animateCamera` during a gesture | the gesture stops it and the promise settles | the SDK animates on; the promise settles at the end | a drag stops it and the promise settles; a scroll-wheel zoom doesn't |
 | Marker `anchor` | ✅ | ✅ | needs a known icon size: `iconSize`, a `require()`d image, or `{ uri, width, height }` |
 | Markers | `Marker` | `GMSMarker` | `AdvancedMarkerElement`, needs `mapId` (the legacy `google.maps.Marker` is deprecated and not used) |
 | Marker `rotation` | ✅ | ✅ | ✅ |

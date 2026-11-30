@@ -496,9 +496,10 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
 
   // MARK: - Camera
 
-  /// Resolves once the camera has stopped, so `getCamera` then reads where it arrived: on the first
-  /// `idleAt` after the CATransaction completion, which alone fires too early (docs/DESIGN.md), or
-  /// `idleFallbackNanoseconds` after it if no idle comes. A later command settles it at once. A
+  /// Resolves once the camera has stopped, so `getCamera` then reads where it arrived: at the
+  /// CATransaction completion if the camera is on the target, else on the first `idleAt` after it
+  /// (the completion can fire too early, docs/DESIGN.md), or `idleFallbackNanoseconds` after it if
+  /// no idle comes. A later command settles it at once. A
   /// gesture doesn't: the iOS SDK animates on through one (checked with a HID swipe), unlike
   /// Android. Unmounting rejects it (invalidate).
   ///
@@ -507,8 +508,8 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
   func animateCamera(_ camera: CameraRecord, duration: Double, padding: InsetsRecord?, promise: Promise) {
     guard let mapView else { return promise.reject(MapNotReadyException()) }
     settlePendingAnimations()
-    var position = self.camera(from: camera, current: mapView.camera)
-    if let padding { position = padded(position, by: padding, in: mapView) }
+    let unpadded = self.camera(from: camera, current: mapView.camera)
+    let position = padding.map { padded(unpadded, by: $0, in: mapView) } ?? unpadded
     // A move to where the camera already is may never be followed by an idle.
     if duration == 0 || isSameCamera(position, mapView.camera) {
       mapView.camera = position
@@ -520,6 +521,11 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     if duration > 0 { CATransaction.setAnimationDuration(duration / 1000) }
     CATransaction.setCompletionBlock { [weak self] in
       guard !pending.settled else { return }
+      // Already there: nothing to wait for. Otherwise (the completion can come a frame or two
+      // early, or the SDK adjusted the target), the idle or the fallback settles it.
+      if let self, let camera = self.mapView?.camera, self.isSameCamera(camera, position) {
+        return self.settle(pending)
+      }
       pending.timingEnded = true
       pending.fallback = Task { @MainActor [weak self] in
         try? await Task.sleep(nanoseconds: idleFallbackNanoseconds)

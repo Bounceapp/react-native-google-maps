@@ -1,4 +1,11 @@
-import { clampZoom, fitBounds, padCenter, worldX, worldY } from '../components/lib/fitBounds';
+import {
+  clampZoom,
+  fitBounds,
+  padCenter,
+  unpadCenter,
+  worldX,
+  worldY,
+} from '../components/lib/fitBounds';
 
 const LISBON = [
   { latitude: 38.7369, longitude: -9.1427 }, // Saldanha
@@ -136,5 +143,66 @@ describe('padCenter', () => {
     });
     expect(target.latitude).toBeCloseTo(38.72, 2);
     expect(target.longitude).toBeCloseTo(-9.14, 2);
+  });
+
+  it('stops at the Mercator limit when the shift goes past a pole', () => {
+    const target = padCenter({ latitude: 80, longitude: 0 }, 0, 0, {
+      top: 256,
+      right: 0,
+      bottom: 0,
+      left: 0,
+    });
+    expect(target.latitude).toBeCloseTo(85.0511, 4);
+    expect(target.longitude).toBeCloseTo(0, 4);
+  });
+
+  it('wraps the longitude when the shift crosses the antimeridian', () => {
+    const target = padCenter({ latitude: 0, longitude: 179 }, 0, 0, {
+      top: 0,
+      right: 128,
+      bottom: 0,
+      left: 0,
+    });
+    expect(target.latitude).toBeCloseTo(0, 4);
+    expect(target.longitude).toBeCloseTo(-91, 4);
+  });
+});
+
+describe('unpadCenter', () => {
+  // A small seeded generator (mulberry32), so a failure can be replayed.
+  function random(seed: number) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  it('undoes padCenter wherever the shift stays inside the Mercator limits', () => {
+    const next = random(42);
+    const between = (min: number, max: number) => min + next() * (max - min);
+    let checked = 0;
+    for (let i = 0; i < 1000; i++) {
+      const center = { latitude: between(-80, 80), longitude: between(-180, 180) };
+      const zoom = between(0, 21);
+      const bearing = between(0, 360);
+      const insets = {
+        top: between(0, 300),
+        right: between(0, 300),
+        bottom: between(0, 300),
+        left: between(0, 300),
+      };
+      const padded = padCenter(center, zoom, bearing, insets);
+      // Clamped at a pole: the shift is lost, so there is nothing to undo.
+      if (Math.abs(padded.latitude) >= 85.05) continue;
+      const back = unpadCenter(padded, zoom, bearing, insets);
+      expect(Math.abs(back.latitude - center.latitude)).toBeLessThan(1e-7);
+      // The same meridian, whichever side of the antimeridian it is written on.
+      const dLng = Math.abs(back.longitude - center.longitude) % 360;
+      expect(Math.min(dLng, 360 - dLng)).toBeLessThan(1e-7);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(500);
   });
 });

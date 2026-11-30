@@ -127,14 +127,16 @@ Android's `minZoomLevel` can't be trusted for this. It says 2, but some views sh
 depending on their size and density (on a Pixel emulator: 3 at 411×813 dp, 2 at 274×501 dp), and
 the SDK raises a zoom about the view's centre, not the padded one: a padded move asked below that
 floor landed 270 dp from the centre instead of 100 for 200 dp of padding. The map's own `padding`
-prop has the same problem, so every move given padding (`fitBounds` always is) has its zoom
-clamped, even when that padding doesn't shift the target. No API reports the floor, so before a
-padded move to less than `minZoomLevel + 3` (`FLOOR_MARGIN`) the view asks for zoom 0 and reads
-the zoom the SDK shows instead, then puts the camera back, in the same main-thread task
-(`zoomFloor`). Moves further in skip it. Measuring it once doesn't work: it follows the view's
-size, and reads 2 until the map has drawn. The probe's move-start is the padded move's own, and the
-SDK reports one idle, after the move. On iOS, `minZoom` is the zoom the map shows (2 on an iPhone 17 Pro
-simulator). `19-padded-camera.yaml` checks a padded move at both ends.
+prop has the same problem, so every move given padding (`fitBounds` always is), and every move on
+a map with a `padding` prop, has its zoom clamped, even when no padding shifts the target. No API
+reports the floor, so before a padded move below `floorBound` the view asks for zoom 0 and reads the zoom the SDK shows instead,
+then puts the camera back, in the same main-thread task (`zoomFloor`). The bound is
+`minZoomLevel + 3`, raised for a view so large that one more than the zoom whose world spans its
+longest side, in pixels, is higher. Moves further in skip the probe, so most moves don't pay for
+it. Measuring it once doesn't work: it follows the view's size, and reads 2 until the map has
+drawn. The probe's move-start is the padded move's own, and the SDK reports one idle, after the
+move. On iOS, `minZoom` is the zoom the map shows (2 on an iPhone 17 Pro simulator).
+`19-padded-camera.yaml` checks a padded move at both ends.
 
 On web, the same maths runs in JS (`padCenter`). Maps JS has no padding, so the component keeps
 the camera's target in the middle of the view minus the map's `padding` prop, as the SDKs do: the
@@ -146,12 +148,18 @@ zoom is clamped to `minZoom`/`maxZoom` and to 0–22 (what Maps JS clamps to), p
 not. A raster map ignores `bearing`, so the shift is north-up there.
 
 An animated move resolves once the camera has arrived, so `getCamera` then reads the target. Android
-resolves from the SDK's `onFinish`, and web from its own last animation frame. On iOS, the
+resolves from the SDK's `onFinish`, and web from its own last animation frame. On web, a later
+move or a drag stops the animation, as on Android: the drag's move is then reported as a gesture.
+Moves take their turn in the order they were called, so `fitBounds` awaits the map once, as
+`animateCamera` does. On iOS, the
 `CATransaction` completion is too early: it fires when Core Animation's timing ends, before the SDK
 has drawn the last frames, and `mapView.camera` still reads short of the target (4.54 for 4.5).
-So it only arms the move, which resolves on the next `idleAt` (about 35 ms later), or after 500 ms
-if none comes: after an interrupted animation the idle can be over a second late. An idle before
-the completion is the previous move's, and doesn't count. `03-camera.yaml` checks it.
+So it resolves the move only if `mapView.camera` already reads the target. Otherwise it arms the
+move, which resolves on the next `idleAt` (about 35 ms later), or after 500 ms if none comes: after
+an interrupted animation the idle can be over a second late. An idle before the completion is the
+previous move's, and doesn't count. `03-camera.yaml` checks it. Web animates longitude the short
+way round, as the SDKs do: a padded target can cross the antimeridian, where all three platforms
+wrap it to [-180, 180).
 
 A later command replaces a running animation on every platform: the SDKs cancel theirs, and on web
 each frame of the JS animation first checks that no later move has started, and stops if one has.

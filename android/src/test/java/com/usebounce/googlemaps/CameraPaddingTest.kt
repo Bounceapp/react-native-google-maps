@@ -44,6 +44,18 @@ class CameraPaddingTest {
     assertEquals(-9.14, target.longitude, 1e-9)
   }
 
+  @Test fun `a shift past a pole stops at the Mercator limit`() {
+    val target = padCenter(LatLng(80.0, 0.0), 0.0, 0.0, insets(top = 256.0))
+    assertEquals(85.0511, target.latitude, 1e-4)
+    assertEquals(0.0, target.longitude, 1e-4)
+  }
+
+  @Test fun `a shift across the antimeridian wraps the longitude`() {
+    val target = padCenter(LatLng(0.0, 179.0), 0.0, 0.0, insets(right = 128.0))
+    assertEquals(0.0, target.latitude, 1e-4)
+    assertEquals(-91.0, target.longitude, 1e-4)
+  }
+
   @Test fun `a zoom is kept within the props and the SDK's limits`() {
     assertEquals(18.0, clampZoom(19.0, native, 4.0, 18.0), 0.0)
     assertEquals(4.0, clampZoom(3.0, native, 4.0, 18.0), 0.0)
@@ -51,6 +63,15 @@ class CameraPaddingTest {
     assertEquals(21.0, clampZoom(25.0, native), 0.0)
     // A Pixel emulator's floor is 3, above the usual 2.
     assertEquals(3.0, clampZoom(0.0, 3.0..21.0, 0.0, 25.0), 0.0)
+  }
+
+  @Test fun `moves well above the floor skip the probe, a bound that grows with the view`() {
+    // A phone: 3 above minZoomLevel.
+    assertEquals(5.0, floorBound(2.0, 1080, 2130), 0.0)
+    // A view over 8192 px long: one above the zoom whose world spans it (64 tiles, zoom 6).
+    assertEquals(7.0, floorBound(2.0, 16384, 4000), 0.0)
+    // Not laid out yet.
+    assertEquals(5.0, floorBound(2.0, 0, 0), 0.0)
   }
 
   @Test fun `props that cross don't throw, the upper bound wins`() {

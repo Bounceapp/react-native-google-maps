@@ -124,4 +124,18 @@ final class GeometryTests: XCTestCase {
     XCTAssertEqual(target.latitude, 38.72, accuracy: 1e-9)
     XCTAssertEqual(target.longitude, -9.14, accuracy: 1e-9)
   }
+
+  func testAShiftPastAPoleStopsAtTheMercatorLimit() {
+    let center = CLLocationCoordinate2D(latitude: 80, longitude: 0)
+    let target = padCenter(center, zoom: 0, bearing: 0, insets: (256, 0, 0, 0))
+    XCTAssertEqual(target.latitude, 85.0511, accuracy: 1e-4)
+    XCTAssertEqual(target.longitude, 0, accuracy: 1e-4)
+  }
+
+  func testAShiftAcrossTheAntimeridianWrapsTheLongitude() {
+    let center = CLLocationCoordinate2D(latitude: 0, longitude: 179)
+    let target = padCenter(center, zoom: 0, bearing: 0, insets: (0, 128, 0, 0))
+    XCTAssertEqual(target.latitude, 0, accuracy: 1e-4)
+    XCTAssertEqual(target.longitude, -91, accuracy: 1e-4)
+  }
 }

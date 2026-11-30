@@ -96,5 +96,9 @@ func padCenter(
   let x = (center.longitude + 180) / 360 - wx / worldSize
   let s = sin(min(max(center.latitude, -maxLatitude), maxLatitude) * .pi / 180)
   let y = 0.5 - log((1 + s) / (1 - s)) / (4 * .pi) - wy / worldSize
-  return CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: x * 360 - 180)
+  // Within the Mercator limits, as a shift can go past a pole, and wrapped to [-180, 180), as it
+  // can cross the antimeridian (as Android's LatLng does).
+  let latitude = min(max(atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, -maxLatitude), maxLatitude)
+  let longitude = ((x * 360).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) - 180
+  return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
 }

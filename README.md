@@ -266,6 +266,15 @@ A marker is `id` and `coordinate`, plus optional `icon` (a `require()`d image or
 and `collisionBehavior` (web). Treat the arrays as immutable and keep unchanged entries referentially
 stable (`useMemo`, or rebuild only the entries that changed); that is what makes updates free.
 
+`supportsVectorMaps()` says whether the device can draw a vector map. `mapId` is read once, when
+the map is created, so use it to pick a vector or a raster map ID before the map mounts:
+
+```tsx
+import { supportsVectorMaps } from '@bounceapp/react-native-google-maps';
+
+const WEB_MAP_ID = supportsVectorMaps() ? VECTOR_MAP_ID : RASTER_MAP_ID;
+```
+
 ### Scope
 
 Out of scope until a consumer needs them: callouts and info windows, custom React views as
@@ -307,6 +316,7 @@ those today, react-native-maps is the better choice.
 | `showsUserLocation` | ✅ (needs permission) | ✅ (needs permission) | – |
 | `mapStyle` | ignored when `mapId` is set | same | same, and markers need a `mapId`, so a styled map with markers uses cloud styling |
 | `mapType` | ✅ | ✅ | ✅ (with a `mapId`, satellite and hybrid switch to raster rendering and take a moment to load) |
+| `supportsVectorMaps()` | always `true` | always `true` | `true` when the browser passes Maps JS's own vector check (WebGL 2 on a GPU not on its blocklist; raster with only WebGL 1 or a software renderer), checked once. A few rare GPUs it blocks are left out. `false` in a server render |
 | `animateCamera` during a gesture | the gesture stops it and the promise settles | the SDK animates on; the promise settles at the end | not measured |
 | Marker `anchor` | ✅ | ✅ | needs a known icon size: `iconSize`, a `require()`d image, or `{ uri, width, height }` |
 | Markers | `Marker` | `GMSMarker` | `AdvancedMarkerElement`, needs `mapId` (the legacy `google.maps.Marker` is deprecated and not used) |

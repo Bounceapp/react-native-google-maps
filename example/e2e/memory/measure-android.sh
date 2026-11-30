@@ -46,8 +46,23 @@ sample() {
     END { printf "%d %d %d %d %d %d\n", java / 1024, native / 1024, code / 1024, other / 1024, total / 1024, views }'
 }
 
+# Runs a Maestro flow, showing its output only if it fails. On CI, the runner's adb connection to
+# the emulator sometimes drops for a moment (logcat: `adbd: host-N: read failed`), which kills
+# Maestro's driver mid-flow ("Device server died"), so a failed flow is run once more. A retried
+# batch adds a few open/back cycles, which only makes a leak easier to see.
+run_flow() {
+  local out attempt
+  for attempt in 1 2; do
+    if out=$("${MAESTRO[@]}" test "$@" 2>&1); then return 0; fi
+    echo "Maestro failed (attempt $attempt of 2):" >&2
+    printf '%s\n' "$out" >&2
+    $ADB wait-for-device
+  done
+  return 1
+}
+
 echo "Opening the map…"
-"${MAESTRO[@]}" test -e APP_ID="$APP_ID" "$DIR/../subflows/open-map.yaml" >/dev/null 2>&1
+run_flow -e APP_ID="$APP_ID" "$DIR/../subflows/open-map.yaml"
 
 row() { printf "%-8s %8s %8s %8s %8s %8s %8s\n" "$@"; }
 row cycles java_mb native_mb code_mb other_mb total_mb views
@@ -58,7 +73,7 @@ row 0 "$java" "$native" "$code" "$other" "$total" "$views"
 
 baseline=""
 for batch in $(seq 1 "$BATCHES"); do
-  "${MAESTRO[@]}" test -e APP_ID="$APP_ID" -e CYCLES="$CYCLES" "$DIR/open-back-batch.yaml" >/dev/null 2>&1
+  run_flow -e APP_ID="$APP_ID" -e CYCLES="$CYCLES" "$DIR/open-back-batch.yaml"
   s=$(sample)
   read -r java native code other total views <<<"$s"
   row $((batch * CYCLES)) "$java" "$native" "$code" "$other" "$total" "$views"

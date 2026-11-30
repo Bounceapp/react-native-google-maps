@@ -477,7 +477,7 @@ const styles = StyleSheet.create({
 });
 
 /** Bottom padding of the padded moves: the target should land half of it south of the centre. */
-const PADDED_BOTTOM = 240;
+const PADDED_BOTTOM = 200;
 
 /** Web Mercator y, 0 at the north edge of the world and 1 at the south. */
 function worldY(latitude: number): number {

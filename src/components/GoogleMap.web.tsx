@@ -16,7 +16,7 @@ import type {
   PolygonData,
   PolylineData,
 } from '../types';
-import { Differ, isDeepEqual } from './lib/diff';
+import { Differ } from './lib/diff';
 import {
   clampWebZoom,
   fitBounds,
@@ -522,7 +522,7 @@ function animateCamera(
     bearing: target.bearing ?? from.bearing,
     tilt: target.tilt ?? from.tilt,
   };
-  if (isDeepEqual(from, to)) return Promise.resolve(false);
+  if (isSameCamera(from, to)) return Promise.resolve(false);
 
   const apply = (c: Required<Camera>) =>
     map.moveCamera({ center: toGoogle(c.center), zoom: c.zoom, heading: c.bearing, tilt: c.tilt });
@@ -559,6 +559,22 @@ function animateCamera(
 
 function shortestTurn(from: number, to: number) {
   return ((((to - from) % 360) + 540) % 360) - 180;
+}
+
+/**
+ * Whether a move from `a` to `b` would show nothing, with the tolerances iOS's `isSameCamera`
+ * uses. Maps JS ignores a move of about 1e-14° and fires no idle, and padding a target read back
+ * from the map leaves about that much float noise, so an exact comparison would wait for an idle
+ * that never comes.
+ */
+function isSameCamera(a: Required<Camera>, b: Required<Camera>): boolean {
+  return (
+    Math.abs(a.center.latitude - b.center.latitude) < 1e-8 &&
+    Math.abs(shortestTurn(a.center.longitude, b.center.longitude)) < 1e-8 &&
+    Math.abs(a.zoom - b.zoom) < 1e-4 &&
+    Math.abs(shortestTurn(a.bearing, b.bearing)) < 1e-4 &&
+    Math.abs(a.tilt - b.tilt) < 1e-4
+  );
 }
 
 /** The camera as Maps JS has it, centred on the middle of the whole view. */

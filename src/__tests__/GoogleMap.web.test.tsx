@@ -52,7 +52,10 @@ class FakeMap {
     [...(this.listeners.get(name) ?? [])].forEach((fn) => fn());
   }
 
-  /** Like the real API: only a change makes the map move, and `idle` follows asynchronously. */
+  /**
+   * Like the real API: only a change makes the map move, and `idle` follows asynchronously. Maps
+   * JS ignores a change of about 1e-14 (checked in Chrome) and moves for 1e-13.
+   */
   moveCamera(options: any) {
     const next = {
       center: options.center,
@@ -60,7 +63,16 @@ class FakeMap {
       heading: options.heading,
       tilt: options.tilt,
     };
-    if (JSON.stringify(next) === JSON.stringify(this.camera)) return;
+    const now = this.camera;
+    const tiny = (a: number, b: number) => Math.abs(a - b) < 5e-14;
+    if (
+      tiny(next.center.lat, now.center.lat) &&
+      tiny(next.center.lng, now.center.lng) &&
+      tiny(next.zoom, now.zoom) &&
+      tiny(next.heading, now.heading) &&
+      tiny(next.tilt, now.tilt)
+    )
+      return;
     this.camera = next;
     this.fire('bounds_changed');
     setTimeout(() => this.fire('idle'), 0);
@@ -68,6 +80,13 @@ class FakeMap {
 
   setCenter(center: { lat: number; lng: number }) {
     this.moveCamera({ ...this.camera, center });
+  }
+
+  /** A user's scroll-wheel zoom: unlike a drag, no dragstart. */
+  scrollZoom() {
+    this.camera.zoom += 1;
+    this.fire('bounds_changed');
+    this.fire('idle');
   }
 
   /** A user pan, in Maps JS's event order. */
@@ -743,6 +762,20 @@ describe('GoogleMap (web)', () => {
     }
     expect(map.camera.center.lat).toBeCloseTo(shown.lat, 6);
     expect(map.camera.center.lng).toBeCloseTo(shown.lng, 6);
+  });
+
+  it('reports the next gesture as one after the camera is fed back into a map with padding', async () => {
+    // Re-padding CAMERA's target at zoom 12 is 2 ulps off in latitude, a move Maps JS ignores
+    // there (checked in Chrome), so no idle would follow it.
+    const onCameraMoveStart = jest.fn();
+    const { ref, map, onCameraIdle } = await mount({ padding: BOTTOM_128, onCameraMoveStart });
+    const camera = await ref.current!.getCamera();
+    await act(async () => ref.current!.animateCamera(camera, { duration: 0 }));
+    await settle();
+
+    await act(async () => map.scrollZoom());
+    expect(onCameraMoveStart).toHaveBeenLastCalledWith({ gesture: true });
+    expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
   });
 
   it('keeps a fitBounds without padding within maxZoom', async () => {

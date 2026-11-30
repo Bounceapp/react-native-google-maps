@@ -223,8 +223,9 @@ export function GoogleMap({
       onMarkerPress={onMarkerPress && ((e) => onMarkerPress(e.nativeEvent))}
       onCameraMoveStart={onCameraMoveStart && ((e) => onCameraMoveStart(e.nativeEvent))}
       onCameraIdle={(e) => {
-        onCameraIdle?.({ ...e.nativeEvent, previous: settled.current });
+        const previous = settled.current;
         settled.current = e.nativeEvent.camera;
+        onCameraIdle?.({ ...e.nativeEvent, previous });
       }}
     />
   );

@@ -360,6 +360,20 @@ describe('GoogleMap (native)', () => {
       expect(onCameraIdle.mock.lastCall![0].camera).toEqual(idle(15).camera);
     });
 
+    it('tracks the settled camera even when the handler throws', async () => {
+      const onCameraIdle = jest
+        .fn()
+        .mockImplementationOnce(() => {
+          throw new Error('consumer bug');
+        })
+        .mockImplementation(() => {});
+      await render(<GoogleMap initialCamera={CAMERA} onCameraIdle={onCameraIdle} />);
+
+      await fire('onCameraIdle', idle(14)).catch(() => {});
+      await fire('onCameraIdle', idle(15));
+      expect(onCameraIdle.mock.lastCall![0].previous).toEqual(idle(14).camera);
+    });
+
     it('tracks idles that happened before a handler was added', async () => {
       const onCameraIdle = jest.fn();
       const { rerender } = await render(<GoogleMap initialCamera={CAMERA} />);

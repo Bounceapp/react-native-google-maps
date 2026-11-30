@@ -87,7 +87,9 @@ export type MarkerTextStyle = {
   fontFamily?: string;
   /**
    * Omitted, the font is used as it is, so a family whose name carries a weight keeps it. On the
-   * web the weight only shows if the page has that weight of the font loaded.
+   * web the weight only shows if the page has that weight of the font loaded. On Android below
+   * API 28 without a `fontFamily`, only normal and bold are distinguished (bold from 700). On iOS a
+   * `fontFamily` that names a single face may ignore the weight.
    */
   fontWeight?:
     | 'normal'

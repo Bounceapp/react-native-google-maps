@@ -88,7 +88,7 @@ objects (`view`, `text`, `image`) with a handful of style props:
   expo-font use), `UIFont(name:)` on iOS.
 - `fontWeight` is a number on the wire, 0 for "not set", which draws exactly as before. Set, Android
   asks `ReactFontManager` for that weight (or `Typeface.create(DEFAULT, weight)` from API 28, bold
-  or normal below), iOS puts it in the font descriptor's traits (or `systemFont(ofSize:weight:)`
+  or normal below, bold from 700), iOS puts it in the font descriptor's traits (or `systemFont(ofSize:weight:)`
   without a family), the web sets `font-weight`. It is part of the bitmap's cache key.
 
 `appearAnimation: 'pop'` uses what each platform has, so it looks different on each. iOS sets the

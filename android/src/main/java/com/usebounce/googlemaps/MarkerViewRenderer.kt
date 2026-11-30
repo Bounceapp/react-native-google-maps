@@ -120,7 +120,7 @@ internal object MarkerViewRenderer {
       family != null -> ReactFontManager.getInstance().getTypeface(family, weight, false, context.assets)
       // Typeface.create takes a weight from API 28; before it only bold is available.
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> Typeface.create(Typeface.DEFAULT, weight, false)
-      else -> Typeface.defaultFromStyle(if (weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+      else -> Typeface.defaultFromStyle(if (weight >= 700) Typeface.BOLD else Typeface.NORMAL)
     }
   }
 

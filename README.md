@@ -266,6 +266,8 @@ A marker is `id` and `coordinate`, plus optional `icon` (a `require()`d image or
 and `collisionBehavior` (web). Treat the arrays as immutable and keep unchanged entries referentially
 stable (`useMemo`, or rebuild only the entries that changed); that is what makes updates free.
 
+The package also exports `decodePolyline(encoded)` for Google's encoded polyline format, returning `LatLng[]`.
+
 ### Scope
 
 Out of scope until a consumer needs them: callouts and info windows, custom React views as

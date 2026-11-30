@@ -238,6 +238,26 @@ describe('GoogleMap (web)', () => {
     }
   });
 
+  it('stops a running animation when a later command moves the camera, like native', async () => {
+    const frames: FrameRequestCallback[] = [];
+    const original = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (cb) => frames.push(cb);
+    try {
+      const { ref, map } = await mount();
+      const first = ref.current!.animateCamera({ zoom: 16 }, { duration: 1000 });
+      await settle(); // up to the first frame request
+      await act(async () => ref.current!.animateCamera({ zoom: 4 }, { duration: 0 }));
+      // Run every frame the first animation asks for, well past its end.
+      const end = performance.now() + 2000;
+      while (frames.length) frames.shift()!(end);
+      // It resolves where the later command left the camera, without moving it any further.
+      await expect(first).resolves.toBeUndefined();
+      expect(map.getZoom()).toBe(4);
+    } finally {
+      globalThis.requestAnimationFrame = original;
+    }
+  });
+
   it('fits bounds to the size the container has now, not the one last measured', async () => {
     // RN-web may report the new size only after the fit.
     const container = { clientWidth: 128, clientHeight: 128 };

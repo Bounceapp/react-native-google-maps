@@ -95,6 +95,8 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   const moving = useRef(false);
   // Lowers apiMove on the idle after the latest programmatic move; one at a time.
   const lowerApiMove = useRef<google.maps.MapsEventListener | null>(null);
+  // Counts programmatic moves: an animation stops once a later move has started, as on native.
+  const moveCount = useRef(0);
   // The container's size at the last idle, whether the move in progress is a user's, and whether
   // the user is dragging the map (a drag is a gesture whatever the size).
   const idleSize = useRef({ width: 0, height: 0 });
@@ -310,6 +312,8 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   useImperativeHandle(ref, (): GoogleMapRef => {
     const animate = async (camera: Partial<Camera>, options?: AnimateCameraOptions) => {
       const instance = await currentMap();
+      const move = ++moveCount.current;
+      const replaced = () => moveCount.current !== move;
       const { minZoom, maxZoom } = latest.current;
       // The shift must be worked out at the zoom the map will show.
       if (camera.zoom !== undefined)
@@ -342,24 +346,28 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
           instance,
           camera,
           options?.duration ?? 300,
-          () => map.current !== instance
+          () => map.current !== instance,
+          replaced
         );
       } finally {
         // Leave the flag up until the idle event that follows this move. A move to the camera's
         // current position fires no idle at all, so lower it at once or every later gesture
         // would be reported as programmatic. An idle at 0×0 isn't reported, so wait for the next.
         // A later move replaces the wait, so moves made at 0×0 don't pile up listeners.
-        lowerApiMove.current?.remove();
-        lowerApiMove.current = null;
-        if (moved) {
-          const lower = instance.addListener('idle', () => {
-            if (!coversArea(instance)) return;
-            lower.remove();
-            lowerApiMove.current = null;
-            apiMove.current = false;
-          });
-          lowerApiMove.current = lower;
-        } else apiMove.current = false;
+        // A replaced move leaves the flag to the later one, which an idle mid-move must not lower.
+        if (!replaced()) {
+          lowerApiMove.current?.remove();
+          lowerApiMove.current = null;
+          if (moved) {
+            const lower = instance.addListener('idle', () => {
+              if (!coversArea(instance)) return;
+              lower.remove();
+              lowerApiMove.current = null;
+              apiMove.current = false;
+            });
+            lowerApiMove.current = lower;
+          } else apiMove.current = false;
+        }
       }
     };
     return {
@@ -457,13 +465,15 @@ function dynamicOptions(p: GoogleMapProps): google.maps.MapOptions {
 /**
  * The JS API only moves the camera instantly, so animate it ourselves: interpolate centre (in
  * world coordinates), zoom, heading and tilt each frame and hand them to moveCamera. Resolves
- * with whether the camera moved at all; rejects, like native, if the map unmounts meanwhile.
+ * with whether the camera moved at all, early if a later move has replaced it; rejects, like
+ * native, if the map unmounts meanwhile.
  */
 function animateCamera(
   map: google.maps.Map,
   target: Partial<Camera>,
   duration: number,
-  unmounted: () => boolean
+  unmounted: () => boolean,
+  replaced: () => boolean
 ): Promise<boolean> {
   const from = readView(map);
   const to: Required<Camera> = {
@@ -485,6 +495,8 @@ function animateCamera(
     const start = performance.now();
     const step = (now: number) => {
       if (unmounted()) return reject(unmountedError());
+      // The later move has the camera now: stop without touching it.
+      if (replaced()) return resolve(true);
       const t = Math.min(1, (now - start) / duration);
       const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       apply({

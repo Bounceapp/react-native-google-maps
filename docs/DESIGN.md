@@ -153,6 +153,10 @@ So it only arms the move, which resolves on the next `idleAt` (about 35 ms later
 if none comes: after an interrupted animation the idle can be over a second late. An idle before
 the completion is the previous move's, and doesn't count. `03-camera.yaml` checks it.
 
+A later command replaces a running animation on every platform: the SDKs cancel theirs, and on web
+each frame of the JS animation first checks that no later move has started, and stops if one has.
+The replaced move resolves, and only the latest move lowers the flag that marks programmatic moves.
+
 Unmounting rejects pending and later ref commands, and any running camera animation, with "the
 map was unmounted" rather than leaving them hanging.
 

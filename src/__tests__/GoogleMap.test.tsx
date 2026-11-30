@@ -1,7 +1,7 @@
 import { act, render } from '@testing-library/react-native';
 import { createRef, StrictMode } from 'react';
 
-import { GoogleMap } from '../GoogleMap';
+import { GoogleMap } from '../components/GoogleMap';
 import type { GoogleMapRef, MarkerData } from '../types';
 
 // A stand-in for the native view: records the calls JS makes and lets tests fire native events.

@@ -12,7 +12,7 @@ import type {
   WirePolygon,
   WirePolyline,
   WireViewNode,
-} from '../internal/wire';
+} from '../components/lib/wire';
 import type { Camera, EdgeInsets, LatLng } from '../types';
 
 // `Record<keyof T, 0>` makes TypeScript insist that every field of T is listed, so the expected

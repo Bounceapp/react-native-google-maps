@@ -1,4 +1,4 @@
-import type { CollisionBehavior, PolylineData } from '../types';
+import type { CollisionBehavior, PolylineData } from '../../types';
 import { isEqual } from './diff';
 import { viewElement } from './webMarkerView';
 import type { WireCircle, WireMarker, WirePolygon } from './wire';

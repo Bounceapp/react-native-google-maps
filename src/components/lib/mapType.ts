@@ -1,4 +1,4 @@
-import type { MapType } from '../types';
+import type { MapType } from '../../types';
 
 const MAP_TYPES: readonly string[] = [
   'normal',

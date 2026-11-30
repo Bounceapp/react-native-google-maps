@@ -1,4 +1,4 @@
-import { arcCoordinates } from '../internal/arc';
+import { arcCoordinates } from '../utils/arc';
 
 describe('arcCoordinates', () => {
   it('returns 49 points from the start to the end', () => {

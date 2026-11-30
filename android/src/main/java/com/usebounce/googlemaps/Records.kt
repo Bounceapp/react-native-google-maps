@@ -6,7 +6,7 @@ import expo.modules.kotlin.records.Required
 import expo.modules.kotlin.types.Enumerable
 import expo.modules.kotlin.types.OptimizedRecord
 
-// Defaults live in src/internal/wire.ts, which always sends every field. The initialisers here only
+// Defaults live in src/components/lib/wire.ts, which always sends every field. The initialisers here only
 // let Expo build a record before filling it in. Fields without a sensible default are @Required,
 // so a missing one fails the call instead of putting a marker at 0,0.
 
@@ -71,7 +71,7 @@ enum class FlexDirection(val value: String) : Enumerable {
   COLUMN("column"),
 }
 
-/** One node of a marker's iconView, as src/internal/wire.ts's WireViewNode: a flat pre-order list. */
+/** One node of a marker's iconView, as src/components/lib/wire.ts's WireViewNode: a flat pre-order list. */
 @OptimizedRecord
 class MarkerViewNodeRecord : Record {
   @Field var type: ViewNodeType = ViewNodeType.VIEW

@@ -1,7 +1,7 @@
 import { act, createRef } from 'react';
 import { create } from 'react-test-renderer';
 
-import { GoogleMap } from '../GoogleMap.web';
+import { GoogleMap } from '../components/GoogleMap.web';
 import type { GoogleMapProps, GoogleMapRef } from '../types';
 
 // The loader hands back whatever `google.maps.Map` is at call time, so each test installs a fake.

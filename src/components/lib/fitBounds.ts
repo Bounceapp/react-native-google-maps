@@ -1,4 +1,4 @@
-import type { EdgeInsets, LatLng } from '../types';
+import type { EdgeInsets, LatLng } from '../../types';
 
 const TILE_SIZE = 256;
 const MAX_LATITUDE = 85.05112878;

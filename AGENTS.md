@@ -16,8 +16,9 @@ An Expo module that renders Google Maps on Android, iOS (Google's SDK, not Apple
 
 ## Layout
 
-- `src/`: public API in `types.ts`, `GoogleMap.tsx` (native), `GoogleMap.web.tsx`, shared logic in
-  `internal/`.
+- `src/`: public API in `types.ts`, the map in `components/` (`GoogleMap.tsx` native,
+  `GoogleMap.web.tsx`, and its private logic in `components/lib/`), exported helpers in `utils/`
+  (`decodePolyline`, `arcCoordinates`…).
 - `app.plugin.js`: the Expo config plugin entry. `plugin/withGoogleMapsSdk.js` picks the Maps SDK
   versions.
 - `android/src/main/java/com/usebounce/googlemaps/` and `ios/`: the native views
@@ -28,9 +29,9 @@ An Expo module that renders Google Maps on Android, iOS (Google's SDK, not Apple
 - Never edit `build/`, `example/ios` or `example/android` (generated: change
   `app.json`/`app.config.ts` and re-prebuild).
 
-**Wire format:** a new marker or shape field goes in `src/types.ts`, `src/internal/wire.ts` (the
-only place for its default), `Records.kt`, `Records.swift`, the create/update code of both native
-views, `webLayers.ts`, and tests. Fields with no default are `@Required` / `.required`.
+**Wire format:** a new marker or shape field goes in `src/types.ts`, `src/components/lib/wire.ts`
+(the only place for its default), `Records.kt`, `Records.swift`, the create/update code of both
+native views, `webLayers.ts`, and tests. Fields with no default are `@Required` / `.required`.
 `records.test.ts` fails on drift.
 
 ## Commands
@@ -131,6 +132,8 @@ pnpm e2e:bench:ios --udid <udid> --lib react-native-google-maps --count 300 2000
 
 ## Code gotchas
 
+- **No `export *` in `src/`.** Name every export (`export type { … } from './types'`) so the public
+  API is listed in `index.ts`. oxlint has no rule for it.
 - **Don't call native view functions before `onMapReady`** (`ERR_VIEW_NOT_FOUND` on Android).
   `GoogleMap.tsx` holds diffs and ref commands until then.
 - **Android: never call `MapView.onCreate` twice** (the CVR-13531 leak). All lifecycle changes go

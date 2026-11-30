@@ -262,6 +262,8 @@ getBounds(): Promise<Bounds>
 
 The package also exports `arcCoordinates(from, to)`: a curve between two points, for when there is no road route. It returns `LatLng[]` to pass as a polyline's `coordinates`.
 
+The package also exports `decodePolyline(encoded)` for Google's encoded polyline format, returning `LatLng[]`.
+
 A marker is `id` and `coordinate`, plus optional `icon` (a `require()`d image or `{ uri }`),
 `iconSize`, `anchor`, `zIndex`, `opacity`, `rotation`, `flat`, `tappable`,
 `accessibilityLabel`, `appearAnimation` (`pop` or `fade`), `disappearAnimation` (`fade` on removal, opt-in)

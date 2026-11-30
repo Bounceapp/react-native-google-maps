@@ -4,7 +4,7 @@ type Check = () => boolean;
 function load(): Check {
   let fn: Check | undefined;
   jest.isolateModules(() => {
-    fn = (require('../internal/supportsVectorMaps') as { supportsVectorMaps: Check })
+    fn = (require('../utils/supportsVectorMaps') as { supportsVectorMaps: Check })
       .supportsVectorMaps;
   });
   return fn!;

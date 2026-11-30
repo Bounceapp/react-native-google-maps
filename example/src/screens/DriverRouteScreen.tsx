@@ -1,4 +1,5 @@
 import {
+  decodePolyline,
   GoogleMap,
   type GoogleMapRef,
   type LatLng,
@@ -53,35 +54,6 @@ const UPDATES: DriverUpdate[] = [
   { position: DESTINATION, eta: null },
 ];
 
-/**
- * Decodes Google's encoded polyline format
- * (https://developers.google.com/maps/documentation/utilities/polylinealgorithm): each coordinate
- * is the difference from the previous one, in 1e-5 degrees, as 5-bit chunks offset by 63.
- */
-export function decodePath(encoded: string): LatLng[] {
-  const path: LatLng[] = [];
-  let index = 0;
-  let latitude = 0;
-  let longitude = 0;
-  const next = () => {
-    let result = 0;
-    let shift = 0;
-    let byte: number;
-    do {
-      byte = encoded.charCodeAt(index++) - 63;
-      result |= (byte & 0x1f) << shift;
-      shift += 5;
-    } while (byte >= 0x20);
-    return result & 1 ? ~(result >> 1) : result >> 1;
-  };
-  while (index < encoded.length) {
-    latitude += next();
-    longitude += next();
-    path.push({ latitude: latitude / 1e5, longitude: longitude / 1e5 });
-  }
-  return path;
-}
-
 /** A dark dot with a white ring, drawn by the library without an image. */
 const DRIVER: MarkerViewNode = {
   type: 'view',
@@ -110,7 +82,7 @@ export function DriverRouteScreen() {
   const update = UPDATES[step]!;
 
   // Decoded once per update, not on every render.
-  const route = useMemo(() => (update.eta ? decodePath(update.eta.polyline) : null), [update]);
+  const route = useMemo(() => (update.eta ? decodePolyline(update.eta.polyline) : null), [update]);
 
   const polylines = useMemo<PolylineData[]>(
     () => (route ? [{ id: 'route', coordinates: route, color: '#2563eb', width: 5 }] : []),
@@ -154,7 +126,7 @@ export function DriverRouteScreen() {
         onMapReady={() => {
           setStatus('ready');
           // The whole route in view, clear of the card: the map's padding is added to this one.
-          void mapRef.current?.fitBounds(decodePath(UPDATES[0]!.eta!.polyline), {
+          void mapRef.current?.fitBounds(decodePolyline(UPDATES[0]!.eta!.polyline), {
             padding: 48,
             animated: false,
           });

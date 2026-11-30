@@ -10,21 +10,6 @@ import {
 } from 'react';
 import type { LayoutChangeEvent, NativeSyntheticEvent, ViewProps } from 'react-native';
 
-import { Differ, isEmptyDiff } from './internal/diff';
-import { fitBounds } from './internal/fitBounds';
-import { warnIfUnknownMapType } from './internal/mapType';
-import { Ready } from './internal/ready';
-import {
-  toWireCircle,
-  toWireMarker,
-  toWirePolygon,
-  toWirePolyline,
-  type WireCircle,
-  type WireDiff,
-  type WireMarker,
-  type WirePolygon,
-  type WirePolyline,
-} from './internal/wire';
 import type {
   Bounds,
   Camera,
@@ -37,7 +22,22 @@ import type {
   MarkerPressEvent,
   PolygonData,
   PolylineData,
-} from './types';
+} from '../types';
+import { Differ, isEmptyDiff } from './lib/diff';
+import { fitBounds } from './lib/fitBounds';
+import { warnIfUnknownMapType } from './lib/mapType';
+import { Ready } from './lib/ready';
+import {
+  toWireCircle,
+  toWireMarker,
+  toWirePolygon,
+  toWirePolyline,
+  type WireCircle,
+  type WireDiff,
+  type WireMarker,
+  type WirePolygon,
+  type WirePolyline,
+} from './lib/wire';
 
 type NativeEvent<T> = (event: NativeSyntheticEvent<T>) => void;
 

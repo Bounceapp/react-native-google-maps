@@ -16,13 +16,13 @@ import type {
   PolygonData,
   PolylineData,
 } from '../types';
-import { Differ, isEqual } from './lib/diff';
+import { Differ, isDeepEqual } from './lib/diff';
 import {
-  clampZoom,
+  clampWebZoom,
   fitBounds,
-  isZero,
+  isZeroInsets,
   padCenter,
-  sum,
+  addInsets,
   toInsets,
   unpadCenter,
 } from './lib/fitBounds';
@@ -187,7 +187,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       if (cancelled || !container.current) return;
       // The initial target, like any other, goes in the middle of the view minus the padding prop.
       // The rendering type isn't known yet: only a map with a mapId can be a rotating vector map.
-      const zoom = clampZoom(p.initialCamera.zoom, p.minZoom, p.maxZoom);
+      const zoom = clampWebZoom(p.initialCamera.zoom, p.minZoom, p.maxZoom);
       const bearing = p.mapId ? (p.initialCamera.bearing ?? 0) : 0;
       const instance = new Map(container.current, {
         center: toGoogle(padCenter(p.initialCamera.center, zoom, bearing, toInsets(p.padding))),
@@ -343,14 +343,16 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       const { minZoom, maxZoom } = latest.current;
       // The shift must be worked out at the zoom the map will show.
       if (camera.zoom !== undefined)
-        camera = { ...camera, zoom: clampZoom(camera.zoom, minZoom, maxZoom) };
+        camera = { ...camera, zoom: clampWebZoom(camera.zoom, minZoom, maxZoom) };
       // Maps JS has no padding. As the native SDKs do with theirs, the camera's target sits in the
       // middle of the view minus the map's `padding` prop, through every move. The move's own
       // padding only adds to it with a centre: without one, the target stays put, so calls don't
       // drift.
       const mapPadding = toInsets(latest.current.padding);
-      const padding = camera.center ? sum(toInsets(options?.padding), mapPadding) : mapPadding;
-      if (!isZero(padding)) {
+      const padding = camera.center
+        ? addInsets(toInsets(options?.padding), mapPadding)
+        : mapPadding;
+      if (!isZeroInsets(padding)) {
         const current = readCamera(instance, mapPadding);
         const zoom = camera.zoom ?? current.zoom;
         const bearing = shownBearing(instance, camera.bearing ?? current.bearing);
@@ -504,7 +506,7 @@ function animateCamera(
     bearing: target.bearing ?? from.bearing,
     tilt: target.tilt ?? from.tilt,
   };
-  if (isEqual(from, to)) return Promise.resolve(false);
+  if (isDeepEqual(from, to)) return Promise.resolve(false);
 
   const apply = (c: Required<Camera>) =>
     map.moveCamera({ center: toGoogle(c.center), zoom: c.zoom, heading: c.bearing, tilt: c.tilt });
@@ -559,7 +561,7 @@ function readView(map: google.maps.Map): Required<Camera> {
  */
 function readCamera(map: google.maps.Map, padding: EdgeInsets): Required<Camera> {
   const view = readView(map);
-  if (isZero(padding)) return view;
+  if (isZeroInsets(padding)) return view;
   const bearing = shownBearing(map, view.bearing);
   return { ...view, center: unpadCenter(view.center, view.zoom, bearing, padding) };
 }

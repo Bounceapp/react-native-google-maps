@@ -4,7 +4,7 @@ import type { WireViewNode } from './wire';
  * Builds a marker's iconView as DOM elements: flexbox does the layout the native renderers do by
  * hand (children in a line, centred on both axes).
  */
-export function viewElement(nodes: WireViewNode[]): HTMLElement {
+export function iconViewElement(nodes: WireViewNode[]): HTMLElement {
   let next = 0;
   const build = (): HTMLElement => {
     const node = nodes[next++]!;

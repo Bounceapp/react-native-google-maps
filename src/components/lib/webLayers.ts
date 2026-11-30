@@ -1,6 +1,6 @@
 import type { CollisionBehavior, PolylineData } from '../../types';
-import { isEqual } from './diff';
-import { viewElement } from './webMarkerView';
+import { isDeepEqual } from './diff';
+import { iconViewElement } from './webMarkerView';
 import type { WireCircle, WireMarker, WirePolygon } from './wire';
 
 const COLLISION_BEHAVIORS: Record<CollisionBehavior, google.maps.CollisionBehavior> = {
@@ -97,9 +97,9 @@ export class WebMarkerLayer {
       previous.icon?.uri !== data.icon?.uri ||
       previous.icon?.width !== data.icon?.width ||
       previous.icon?.height !== data.icon?.height ||
-      !isEqual(previous.iconView, data.iconView);
+      !isDeepEqual(previous.iconView, data.iconView);
     if (iconChanged) {
-      marker.content = hasView ? viewElement(data.iconView) : data.icon ? image(data) : null;
+      marker.content = hasView ? iconViewElement(data.iconView) : data.icon ? image(data) : null;
     }
     if (marker.content instanceof HTMLElement) {
       // AdvancedMarkerElement anchors content at its bottom centre; shift it to our anchor. A

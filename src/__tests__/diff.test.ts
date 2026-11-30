@@ -1,4 +1,4 @@
-import { Differ, isEmptyDiff, isEqual } from '../components/lib/diff';
+import { Differ, isEmptyDiff, isDeepEqual } from '../components/lib/diff';
 
 type Item = { id: string; value: number; nested?: { a: number[] } };
 type Wire = Item & { converted: true };
@@ -175,7 +175,7 @@ describe('Differ', () => {
   });
 });
 
-describe('isEqual', () => {
+describe('isDeepEqual', () => {
   it.each([
     [1, 1, true],
     [1, 2, false],
@@ -187,7 +187,7 @@ describe('isEqual', () => {
     [[1, 2], [2, 1], false],
     [[], {}, false],
     [{ a: { b: [1] } }, { a: { b: [1] } }, true],
-  ])('isEqual(%j, %j) is %s', (a, b, expected) => {
-    expect(isEqual(a, b)).toBe(expected);
+  ])('isDeepEqual(%j, %j) is %s', (a, b, expected) => {
+    expect(isDeepEqual(a, b)).toBe(expected);
   });
 });

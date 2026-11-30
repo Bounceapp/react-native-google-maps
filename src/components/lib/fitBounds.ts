@@ -63,7 +63,7 @@ export function fitBounds(input: FitInput): { center: LatLng; zoom: number } | n
  * `zoom` as Maps JS will show it: within the map's `minZoom`/`maxZoom` props and its own 0–22.
  * Padding maths must use this zoom, not the requested one, or the shift is the wrong size.
  */
-export function clampZoom(zoom: number, minZoom = 0, maxZoom = WEB_MAX_ZOOM): number {
+export function clampWebZoom(zoom: number, minZoom = 0, maxZoom = WEB_MAX_ZOOM): number {
   return clamp(zoom, Math.max(minZoom, 0), Math.min(maxZoom, WEB_MAX_ZOOM));
 }
 
@@ -114,7 +114,7 @@ export function unpadCenter(
   });
 }
 
-export function isZero(insets: EdgeInsets): boolean {
+export function isZeroInsets(insets: EdgeInsets): boolean {
   return !insets.top && !insets.right && !insets.bottom && !insets.left;
 }
 
@@ -144,7 +144,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-export function sum(a: EdgeInsets, b: EdgeInsets): EdgeInsets {
+export function addInsets(a: EdgeInsets, b: EdgeInsets): EdgeInsets {
   return {
     top: a.top + b.top,
     right: a.right + b.right,

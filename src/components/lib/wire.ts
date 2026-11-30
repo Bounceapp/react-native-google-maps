@@ -131,7 +131,7 @@ const TRANSPARENT = 0;
 const iconsByAssetId = new Map<number, Map<string, WireIcon | null>>();
 const iconsBySource = new WeakMap<object, Map<string, WireIcon | null>>();
 
-export function cachedIcon(
+export function resolveIconCached(
   source: ImageSourcePropType | undefined,
   size: { width: number; height: number } | undefined
 ): WireIcon | null {
@@ -158,7 +158,7 @@ export function toWireMarker(marker: MarkerData): WireMarker {
     latitude: marker.coordinate.latitude,
     longitude: marker.coordinate.longitude,
     // The SDKs ignore the icon when there is an iconView, so don't resolve or load it.
-    icon: marker.iconView ? null : cachedIcon(marker.icon, marker.iconSize),
+    icon: marker.iconView ? null : resolveIconCached(marker.icon, marker.iconSize),
     iconView: marker.iconView ? toWireViewNodes(marker.iconView) : [],
     appearAnimation: marker.appearAnimation ?? 'none',
     disappearAnimation: marker.disappearAnimation ?? 'none',
@@ -258,7 +258,10 @@ function appendViewNode(node: MarkerViewNode, out: WireViewNode[]) {
       wire.width = node.style.width;
       wire.height = node.style.height;
       wire.color = toArgb(node.style.tintColor, TRANSPARENT);
-      wire.image = cachedIcon(node.source, { width: node.style.width, height: node.style.height });
+      wire.image = resolveIconCached(node.source, {
+        width: node.style.width,
+        height: node.style.height,
+      });
       break;
     }
   }

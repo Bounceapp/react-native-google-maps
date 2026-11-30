@@ -1,5 +1,5 @@
 import {
-  clampZoom,
+  clampWebZoom,
   fitBounds,
   padCenter,
   unpadCenter,
@@ -93,22 +93,22 @@ describe('fitBounds', () => {
   });
 });
 
-describe('clampZoom', () => {
+describe('clampWebZoom', () => {
   it('keeps the zoom within the minZoom/maxZoom props', () => {
-    expect(clampZoom(19, 4, 18)).toBe(18);
-    expect(clampZoom(3, 4, 18)).toBe(4);
-    expect(clampZoom(10, 4, 18)).toBe(10);
+    expect(clampWebZoom(19, 4, 18)).toBe(18);
+    expect(clampWebZoom(3, 4, 18)).toBe(4);
+    expect(clampWebZoom(10, 4, 18)).toBe(10);
   });
 
   it("falls back to the SDK's range without props", () => {
-    expect(clampZoom(25)).toBe(22);
-    expect(clampZoom(22)).toBe(22);
-    expect(clampZoom(-1)).toBe(0);
+    expect(clampWebZoom(25)).toBe(22);
+    expect(clampWebZoom(22)).toBe(22);
+    expect(clampWebZoom(-1)).toBe(0);
   });
 
   it("doesn't go past the SDK's range, whatever the props say", () => {
-    expect(clampZoom(-1, -5, 25)).toBe(0);
-    expect(clampZoom(25, 0, 25)).toBe(22);
+    expect(clampWebZoom(-1, -5, 25)).toBe(0);
+    expect(clampWebZoom(25, 0, 25)).toBe(22);
   });
 });
 

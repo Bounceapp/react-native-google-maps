@@ -233,6 +233,7 @@ flat marker's tap area is approximate.
 | API key | `com.google.android.geo.API_KEY` manifest meta-data | `GMSApiKey` in Info.plist | `apiKey` prop |
 | Markers | `Marker` | `GMSMarker` | `AdvancedMarkerElement` (needs `mapId`; no fallback to the deprecated `google.maps.Marker`) |
 | `mapStyle` | `MapStyleOptions` | `GMSMapStyle` | `styles` (only without `mapId`) |
+| User location | the SDK's blue dot | the SDK's blue dot | one `AdvancedMarkerElement` at `userLocation` (needs `mapId`) |
 | Shapes | `Polyline`, `Polygon`, `Circle` | `GMSPolyline`, `GMSPolygon`, `GMSCircle` | `google.maps.Polyline`, `Polygon`, `Circle` |
 | `mapType` | `GoogleMap.mapType` | `GMSMapView.mapType` | `mapTypeId` (`normal` → `roadmap`) |
 

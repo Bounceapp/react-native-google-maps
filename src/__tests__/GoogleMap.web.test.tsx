@@ -82,10 +82,19 @@ class FakeMap {
 
 class FakeMarker {
   static instances: FakeMarker[] = [];
-  constructor() {
+  listeners = new Map<string, () => void>();
+  position: any;
+  gmpClickable: any;
+  zIndex: any;
+  content: any;
+  map: any;
+  constructor(options: any = {}) {
+    this.map = options.map;
     FakeMarker.instances.push(this);
   }
-  addEventListener() {}
+  addEventListener(name: string, fn: () => void) {
+    this.listeners.set(name, fn);
+  }
 }
 
 /** jsdom has no ResizeObserver. */
@@ -282,6 +291,108 @@ describe('GoogleMap (web)', () => {
     container.clientHeight = 256;
     await act(async () => FakeResizeObserver.resize());
     expect(FakeMarker.instances).toHaveLength(1);
+  });
+
+  describe('userLocation', () => {
+    const here = { latitude: 38.7, longitude: -9.1 };
+    const visible = { clientWidth: 256, clientHeight: 256 };
+
+    it('draws a non-clickable dot at the position when showsUserLocation is on', async () => {
+      await mount({ mapId: 'map', showsUserLocation: true, userLocation: here }, visible);
+      expect(FakeMarker.instances).toHaveLength(1);
+      const dot = FakeMarker.instances[0];
+      expect(dot.position).toEqual({ lat: 38.7, lng: -9.1 });
+      expect(dot.gmpClickable).toBe(false);
+      expect(dot.zIndex).toBe(0);
+      expect(dot.map).not.toBeNull();
+      const style = dot.content.style;
+      expect(style.width).toBe('16px');
+      expect(style.height).toBe('16px');
+      expect(style.backgroundColor).toBe('rgb(66, 133, 244)');
+      expect(style.border).toBe('2px solid white');
+      expect(style.boxShadow).toBe('0 1px 4px rgba(0,0,0,0.3)');
+      expect(style.transform).toBe('translateY(8px)');
+    });
+
+    it('draws nothing without showsUserLocation or without a position', async () => {
+      await mount({ mapId: 'map', userLocation: here }, visible);
+      expect(FakeMarker.instances).toHaveLength(0);
+      await mount({ mapId: 'map', showsUserLocation: true }, visible);
+      expect(FakeMarker.instances).toHaveLength(0);
+    });
+
+    it('moves the same marker when the position changes', async () => {
+      const { update } = await mount(
+        { mapId: 'map', showsUserLocation: true, userLocation: here },
+        visible
+      );
+      await update({ userLocation: { latitude: 40, longitude: -8 } });
+      expect(FakeMarker.instances).toHaveLength(1);
+      expect(FakeMarker.instances[0].position).toEqual({ lat: 40, lng: -8 });
+      expect(FakeMarker.instances[0].map).not.toBeNull();
+    });
+
+    it('removes the dot when showsUserLocation turns off, and draws it again when it is back', async () => {
+      const { update } = await mount(
+        { mapId: 'map', showsUserLocation: true, userLocation: here },
+        visible
+      );
+      await update({ showsUserLocation: false });
+      expect(FakeMarker.instances[0].map).toBeNull();
+      await update({ showsUserLocation: true });
+      expect(FakeMarker.instances).toHaveLength(2);
+      expect(FakeMarker.instances[1].map).not.toBeNull();
+    });
+
+    it('removes the dot when userLocation is cleared', async () => {
+      const { update } = await mount(
+        { mapId: 'map', showsUserLocation: true, userLocation: here },
+        visible
+      );
+      await update({ userLocation: undefined });
+      expect(FakeMarker.instances[0].map).toBeNull();
+    });
+
+    it('removes the dot on unmount', async () => {
+      const { unmount } = await mount(
+        { mapId: 'map', showsUserLocation: true, userLocation: here },
+        visible
+      );
+      await unmount();
+      expect(FakeMarker.instances[0].map).toBeNull();
+    });
+
+    it('is drawn once the hidden container is shown', async () => {
+      const container = { clientWidth: 0, clientHeight: 0 };
+      await mount({ mapId: 'map', showsUserLocation: true, userLocation: here }, container);
+      expect(FakeMarker.instances).toHaveLength(0);
+      container.clientWidth = 256;
+      container.clientHeight = 256;
+      await act(async () => FakeResizeObserver.resize());
+      expect(FakeMarker.instances).toHaveLength(1);
+    });
+
+    it('leaves the consumer markers alone, even one whose id looks like the dot', async () => {
+      const onMarkerPress = jest.fn();
+      const markers = [
+        { id: 'user-location', coordinate: { latitude: 10, longitude: 20 } },
+        { id: 'a', coordinate: { latitude: 11, longitude: 21 } },
+      ];
+      const { update } = await mount(
+        { mapId: 'map', markers, onMarkerPress, showsUserLocation: true, userLocation: here },
+        visible
+      );
+      expect(FakeMarker.instances).toHaveLength(3);
+      const [first, second] = FakeMarker.instances.filter((m) => m.gmpClickable !== false);
+      expect(first.position).toEqual({ lat: 10, lng: 20 });
+      await act(async () => first.listeners.get('gmp-click')!());
+      await act(async () => second.listeners.get('gmp-click')!());
+      expect(onMarkerPress.mock.calls).toEqual([[{ id: 'user-location' }], [{ id: 'a' }]]);
+
+      await update({ showsUserLocation: false });
+      expect(first.map).not.toBeNull();
+      expect(second.map).not.toBeNull();
+    });
   });
 
   it('mounts where ResizeObserver does not exist, as under jsdom', async () => {

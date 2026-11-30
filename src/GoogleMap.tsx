@@ -60,6 +60,7 @@ type NativeProps = ViewProps &
     | 'zoomControlsPosition'
     | 'apiKey'
     | 'language'
+    | 'userLocation'
   > & {
     mapStyle?: string;
     /** Carries the laid-out size in dp/pt, so fitBounds works before the JS onLayout event lands. */
@@ -101,6 +102,7 @@ export function GoogleMap({
   zoomControlsPosition: _zoomControlsPosition,
   apiKey: _apiKey,
   language: _language,
+  userLocation: _userLocation,
   ...props
 }: GoogleMapProps & { ref?: Ref<GoogleMapRef> }) {
   const nativeRef = useRef<NativeMethods>(null);

@@ -247,7 +247,7 @@ All props and types, with docs, are in [`src/types.ts`](src/types.ts).
 | **Camera** | `initialCamera` (`center`, `zoom`, `bearing`, `tilt`), `padding`, `minZoom`, `maxZoom` |
 | **Look** | `mapType` (`normal`, `satellite`, `hybrid`, `terrain`), `mapId`, `mapStyle`, `liteMode` (Android), `buildingsEnabled` (native), `compassEnabled` (native) |
 | **Gestures** | `scrollEnabled`, `zoomEnabled`, `rotateEnabled`, `tiltEnabled`, `zoomControlsEnabled`, `zoomControlsPosition` (web), `gestureHandling` (web) |
-| **Location** | `showsUserLocation` (native, needs the location permission) |
+| **Location** | `showsUserLocation` (native, needs the location permission), `userLocation` (web: where the dot is drawn) |
 | **Events** | `onMapReady`, `onPress`, `onMarkerPress`, `onMarkerHover` (web), `onCameraMoveStart`, `onCameraIdle` |
 | **Web** | `apiKey`, `mapId`, `language` |
 
@@ -304,7 +304,7 @@ those today, react-native-maps is the better choice.
 | `zoomControlsPosition` | – (bottom right) | – | ✅ |
 | `buildingsEnabled` | ✅ | ✅ | – (raster maps have no 3D buildings) |
 | `compassEnabled` | ✅ (default `true`) | ✅ (default `true`, while the SDK's own default hides it) | – (Maps JS has no compass) |
-| `showsUserLocation` | ✅ (needs permission) | ✅ (needs permission) | – |
+| `showsUserLocation` | ✅ (needs permission) | ✅ (needs permission) | a dot at `userLocation` (needs `mapId`) |
 | `mapStyle` | ignored when `mapId` is set | same | same, and markers need a `mapId`, so a styled map with markers uses cloud styling |
 | `mapType` | ✅ | ✅ | ✅ (with a `mapId`, satellite and hybrid switch to raster rendering and take a moment to load) |
 | `animateCamera` during a gesture | the gesture stops it and the promise settles | the SDK animates on; the promise settles at the end | not measured |

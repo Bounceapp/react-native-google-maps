@@ -240,6 +240,18 @@ describe('GoogleMap (native)', () => {
     expect(mockNative.props).not.toHaveProperty('gestureHandling');
   });
 
+  it('does not pass userLocation to the native view', async () => {
+    await render(
+      <GoogleMap
+        initialCamera={CAMERA}
+        showsUserLocation
+        userLocation={{ latitude: 38.7, longitude: -9.1 }}
+      />
+    );
+    expect(mockNative.props).not.toHaveProperty('userLocation');
+    expect(mockNative.props.showsUserLocation).toBe(true);
+  });
+
   describe('ref', () => {
     it('waits for the map before running commands', async () => {
       const ref = createRef<GoogleMapRef>();

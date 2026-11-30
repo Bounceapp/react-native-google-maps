@@ -13,6 +13,7 @@ import {
   WebMarkerLayer,
   WebShapeLayer,
 } from './internal/webLayers';
+import { WebUserLocationDot } from './internal/webUserLocation';
 import {
   toWireCircle,
   toWireMarker,
@@ -74,6 +75,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   const polygonDiffer = useRef<Differ<PolygonData, WirePolygon>>(null);
   const circleDiffer = useRef<Differ<CircleData, WireCircle>>(null);
   const markerLayer = useRef<WebMarkerLayer>(null);
+  const userLocationDot = useRef<WebUserLocationDot>(null);
   const polylineLayer = useRef<WebShapeLayer<PolylineData, google.maps.PolylineOptions>>(null);
   const polygonLayer = useRef<WebShapeLayer<WirePolygon, google.maps.PolygonOptions>>(null);
   const circleLayer = useRef<WebShapeLayer<WireCircle, google.maps.CircleOptions>>(null);
@@ -94,6 +96,19 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     }
     const diff = markerDiffer.current.next(latest.current.markers);
     markerLayer.current.apply(diff.upserts, diff.removes);
+  };
+  const syncUserLocation = () => {
+    if (!userLocationDot.current) return;
+    const { showsUserLocation, userLocation, mapId } = latest.current;
+    if (!showsUserLocation || !userLocation) return userLocationDot.current.hide();
+    if (!container.current?.clientWidth || !container.current.clientHeight) return;
+    if (__DEV__ && !mapId && !warnedNoMapId) {
+      warnedNoMapId = true;
+      console.warn(
+        'react-native-google-maps: the user location needs a mapId on web; none is drawn.'
+      );
+    }
+    userLocationDot.current.show(userLocation);
   };
   const syncPolylines = () => {
     if (!polylineLayer.current || !polylineDiffer.current) return;
@@ -118,7 +133,12 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     const p = latest.current;
     ready.reopen();
     const resizeObserver =
-      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => syncMarkers());
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => {
+            syncMarkers();
+            syncUserLocation();
+          });
     resizeObserver?.observe(container.current!);
 
     load(p.apiKey, p.language).then(([{ Map }]) => {
@@ -140,6 +160,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
         (id) => latest.current.onMarkerPress?.({ id }),
         (id) => latest.current.onMarkerHover?.({ id })
       );
+      userLocationDot.current = new WebUserLocationDot(instance);
       polylineLayer.current = new WebShapeLayer(
         instance,
         (o) => new google.maps.Polyline(o),
@@ -186,6 +207,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
         measure();
         ready.resolve();
         syncMarkers();
+        syncUserLocation();
         syncPolylines();
         syncPolygons();
         syncCircles();
@@ -199,10 +221,12 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       resizeObserver?.disconnect();
       listeners.forEach((l) => l.remove());
       markerLayer.current?.clear();
+      userLocationDot.current?.hide();
       polylineLayer.current?.clear();
       polygonLayer.current?.clear();
       circleLayer.current?.clear();
       markerLayer.current = null;
+      userLocationDot.current = null;
       polylineLayer.current = null;
       polygonLayer.current = null;
       circleLayer.current = null;
@@ -215,6 +239,11 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
   }, [ready]);
 
   useLayoutEffect(syncMarkers, [markers]);
+  useLayoutEffect(syncUserLocation, [
+    props.showsUserLocation,
+    props.userLocation?.latitude,
+    props.userLocation?.longitude,
+  ]);
   useLayoutEffect(syncPolylines, [polylines]);
   useLayoutEffect(syncPolygons, [polygons]);
   useLayoutEffect(syncCircles, [circles]);

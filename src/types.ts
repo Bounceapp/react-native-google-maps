@@ -261,8 +261,17 @@ export type GoogleMapProps = {
   padding?: EdgeInsets;
   minZoom?: number;
   maxZoom?: number;
-  /** Shows the blue dot. Needs location permission; the library never asks for it. Not supported on web. */
+  /**
+   * Android and iOS: shows the SDK's blue dot at the device's position. Needs location permission;
+   * the library never asks for it. On web it draws a dot at {@link GoogleMapProps.userLocation}.
+   */
   showsUserLocation?: boolean;
+  /**
+   * Web only, needs `mapId`: where `showsUserLocation` draws its dot, a blue circle that isn't
+   * clickable and is separate from `markers`. Nothing is drawn while it is unset. Ignored on
+   * Android and iOS, where the SDK draws its own dot from the device's position.
+   */
+  userLocation?: LatLng;
   scrollEnabled?: boolean;
   zoomEnabled?: boolean;
   rotateEnabled?: boolean;

@@ -51,6 +51,9 @@ test('store locator: a pin is selected, its card opens the store, a map click cl
 
   // The stores are all around the middle of the map: its top edge is empty.
   const box = (await page.getByTestId('map').boundingBox())!;
+  // Past the JS API's double-click window, which started with the pin's click: the card and back
+  // button aren't on the map, so the round trip to the store can be quicker than it.
+  await page.waitForTimeout(400);
   await page.mouse.click(box.x + box.width / 2, box.y + 40);
   await expect(status(page)).toContainText('selected:-');
   await expect(page.locator('gmp-advanced-marker')).toHaveCount(300);

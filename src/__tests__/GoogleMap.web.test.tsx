@@ -66,10 +66,12 @@ class FakeMap {
     setTimeout(() => this.fire('idle'), 0);
   }
 
-  /** A user pan. */
+  /** A user pan, in Maps JS's event order. */
   drag() {
+    this.fire('dragstart');
     this.camera.center = { lat: this.camera.center.lat + 1, lng: this.camera.center.lng };
     this.fire('bounds_changed');
+    this.fire('dragend');
     this.fire('idle');
   }
 
@@ -517,6 +519,59 @@ describe('GoogleMap (web)', () => {
 
     await act(async () => map.drag());
     expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+  });
+
+  it('does not report a container resize as a gesture', async () => {
+    const container = { clientWidth: 256, clientHeight: 256 };
+    const onCameraMoveStart = jest.fn();
+    const { map, onCameraIdle } = await mount({ onCameraMoveStart }, container);
+
+    container.clientWidth = 512;
+    await act(async () => {
+      map.fire('bounds_changed');
+      map.fire('idle');
+    });
+    expect(onCameraMoveStart).toHaveBeenLastCalledWith({ gesture: false });
+    expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: false }));
+
+    await act(async () => map.drag());
+    expect(onCameraMoveStart).toHaveBeenLastCalledWith({ gesture: true });
+    expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+  });
+
+  it('reports a drag that starts before a resize has settled as a gesture', async () => {
+    const container = { clientWidth: 256, clientHeight: 256 };
+    const { map, onCameraIdle } = await mount({}, container);
+
+    container.clientHeight = 200;
+    await act(async () => map.fire('bounds_changed'));
+    await act(async () => map.drag());
+    expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+  });
+
+  it('reports a drag as a gesture once a screen hidden before its first idle is shown', async () => {
+    const container = { clientWidth: 0, clientHeight: 0, style: { display: 'none' } };
+    const onCameraMoveStart = jest.fn();
+    const { map, onCameraIdle, onMapReady } = await mount({ onCameraMoveStart }, container);
+    Object.assign(container, { clientWidth: 256, clientHeight: 256, style: { display: '' } });
+    await act(async () => FakeResizeObserver.resize());
+    expect(onMapReady).toHaveBeenCalled();
+
+    await act(async () => map.drag());
+    expect(onCameraMoveStart).toHaveBeenLastCalledWith({ gesture: true });
+    expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+  });
+
+  it('reports a drag interrupted by a programmatic move as programmatic', async () => {
+    const onCameraMoveStart = jest.fn();
+    const { ref, map, onCameraIdle } = await mount({ onCameraMoveStart });
+
+    await act(async () => map.fire('bounds_changed'));
+    expect(onCameraMoveStart).toHaveBeenLastCalledWith({ gesture: true });
+
+    await act(async () => ref.current!.animateCamera({ zoom: 14 }, { duration: 0 }));
+    await settle();
+    expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: false }));
   });
 
   it('a move to the current camera does not make the next gesture look programmatic', async () => {

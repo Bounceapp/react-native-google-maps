@@ -6,7 +6,7 @@ import {
   polygonOptions,
   polylineOptions,
 } from '../internal/webLayers';
-import { toWireViewNodes, type WireMarker } from '../internal/wire';
+import { toWireViewNodes, type WireMarker, type WireViewNode } from '../internal/wire';
 
 // Minimal fakes of the Maps JS API objects the layers touch.
 class FakeAdvancedMarker extends EventTarget {
@@ -365,6 +365,19 @@ describe('WebMarkerLayer iconView', () => {
     expect(label.style.whiteSpace).toBe('nowrap');
     expect(label.style.fontFamily).toBe('Inter');
     expect(label.style.lineHeight).toBe('21px');
+  });
+
+  it('sets font-weight on text only when the wire carries one', () => {
+    const weighted = (fontWeight: number): WireViewNode[] =>
+      pill.map((n) => (n.type === 'text' ? { ...n, fontWeight } : n));
+    new WebMarkerLayer(map, jest.fn()).apply(
+      [viewMarker({ id: 'a', iconView: weighted(600) }), viewMarker({ id: 'b' })],
+      []
+    );
+    const label = (i: number) =>
+      Array.from((created[i].content as HTMLElement).children)[1] as HTMLElement;
+    expect(label(0).style.fontWeight).toBe('600');
+    expect(label(1).style.fontWeight).toBe('');
   });
 
   it('shifts a view onto its anchor by percentages of its own size', () => {

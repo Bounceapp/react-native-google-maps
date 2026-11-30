@@ -54,6 +54,7 @@ function text(node: WireViewNode): HTMLElement {
   s.color = rgba(node.color);
   s.fontSize = `${node.fontSize}px`;
   if (node.fontFamily) s.fontFamily = node.fontFamily;
+  if (node.fontWeight) s.fontWeight = `${node.fontWeight}`;
   if (node.letterSpacing) s.letterSpacing = `${node.letterSpacing}px`;
   if (node.lineHeight >= 0) s.lineHeight = `${node.lineHeight}px`;
   return span;

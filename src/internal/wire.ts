@@ -3,6 +3,7 @@
 import { processColor, type ImageSourcePropType } from 'react-native';
 
 import type {
+  MarkerTextStyle,
   CircleData,
   LatLng,
   MarkerData,
@@ -51,6 +52,8 @@ export type WireViewNode = {
   text: string;
   fontSize: number;
   fontFamily: string | null;
+  /** 100 to 900; 0: the font as it is. */
+  fontWeight: number;
   letterSpacing: number;
   /** -1: the font's own line height. */
   lineHeight: number;
@@ -212,6 +215,7 @@ function appendViewNode(node: MarkerViewNode, out: WireViewNode[]) {
     text: '',
     fontSize: 14,
     fontFamily: null,
+    fontWeight: 0,
     letterSpacing: 0,
     lineHeight: -1,
     color: TRANSPARENT,
@@ -250,6 +254,7 @@ function appendViewNode(node: MarkerViewNode, out: WireViewNode[]) {
       wire.color = toArgb(s.color, BLACK);
       wire.fontSize = s.fontSize ?? 14;
       wire.fontFamily = s.fontFamily ?? null;
+      wire.fontWeight = toFontWeight(s.fontWeight);
       wire.letterSpacing = s.letterSpacing ?? 0;
       wire.lineHeight = s.lineHeight ?? -1;
       break;
@@ -262,6 +267,12 @@ function appendViewNode(node: MarkerViewNode, out: WireViewNode[]) {
       break;
     }
   }
+}
+
+function toFontWeight(weight: MarkerTextStyle['fontWeight']): number {
+  if (weight === undefined) return 0;
+  if (weight === 'normal') return 400;
+  return weight === 'bold' ? 700 : Number(weight);
 }
 
 export function toWirePolyline(polyline: PolylineData): WirePolyline {

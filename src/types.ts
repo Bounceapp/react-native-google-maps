@@ -85,6 +85,22 @@ export type MarkerTextStyle = {
    * carries the weight, e.g. `Inter_600SemiBold`. Defaults to the system font.
    */
   fontFamily?: string;
+  /**
+   * Omitted, the font is used as it is, so a family whose name carries a weight keeps it. On the
+   * web the weight only shows if the page has that weight of the font loaded.
+   */
+  fontWeight?:
+    | 'normal'
+    | 'bold'
+    | '100'
+    | '200'
+    | '300'
+    | '400'
+    | '500'
+    | '600'
+    | '700'
+    | '800'
+    | '900';
   letterSpacing?: number;
   /** Height of the line box; the text is centred in it. Defaults to the font's own line height. */
   lineHeight?: number;

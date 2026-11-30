@@ -88,7 +88,31 @@ enum MarkerViewRenderer {
 
   private static func font(_ node: MarkerViewNodeRecord) -> UIFont {
     let size = CGFloat(node.fontSize)
-    return node.fontFamily.flatMap { UIFont(name: $0, size: size) } ?? .systemFont(ofSize: size)
+    let weight = Int(node.fontWeight)
+    guard weight != 0 else {
+      return node.fontFamily.flatMap { UIFont(name: $0, size: size) } ?? .systemFont(ofSize: size)
+    }
+    guard let family = node.fontFamily, let named = UIFont(name: family, size: size) else {
+      return .systemFont(ofSize: size, weight: uiWeight(weight))
+    }
+    let descriptor = named.fontDescriptor.addingAttributes([
+      .traits: [UIFontDescriptor.TraitKey.weight: uiWeight(weight)],
+    ])
+    return UIFont(descriptor: descriptor, size: size)
+  }
+
+  private static func uiWeight(_ weight: Int) -> UIFont.Weight {
+    switch weight {
+    case ..<150: .ultraLight
+    case ..<250: .thin
+    case ..<350: .light
+    case ..<450: .regular
+    case ..<550: .medium
+    case ..<650: .semibold
+    case ..<750: .bold
+    case ..<850: .heavy
+    default: .black
+    }
   }
 
   private static func attributedText(_ node: MarkerViewNodeRecord, font: UIFont) -> NSAttributedString {

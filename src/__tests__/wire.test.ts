@@ -179,6 +179,16 @@ describe('toWireViewNodes', () => {
     });
   });
 
+  it.each([
+    ['bold', 700],
+    ['500', 500],
+    ['normal', 400],
+    [undefined, 0],
+  ] as const)('maps fontWeight %s to %s', (fontWeight, expected) => {
+    const [text] = toWireViewNodes({ type: 'text', text: 'a', style: { fontWeight } });
+    expect(text.fontWeight).toBe(expected);
+  });
+
   it('lets the specific padding win over the axis and the shorthand', () => {
     const [view] = toWireViewNodes({
       type: 'view',

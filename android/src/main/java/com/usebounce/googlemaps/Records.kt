@@ -97,6 +97,7 @@ class MarkerViewNodeRecord : Record {
   @Field var text: String = ""
   @Field var fontSize: Double = 14.0
   @Field var fontFamily: String? = null
+  @Field var fontWeight: Double = 0.0
   @Field var letterSpacing: Double = 0.0
   @Field var lineHeight: Double = -1.0
   @Field var color: Double = 0.0
@@ -107,7 +108,7 @@ class MarkerViewNodeRecord : Record {
     "${type.value},$childCount,$width,$height,${flexDirection.value},$gap,$paddingTop,$paddingRight," +
       "$paddingBottom,$paddingLeft,$backgroundColor,$borderRadius,$borderWidth,$borderColor,$shadowColor," +
       "$shadowOpacity,$shadowRadius,$shadowOffsetX,$shadowOffsetY,${text.length}:$text,$fontSize," +
-      "${fontFamily ?: ""},$letterSpacing,$lineHeight,$color,${image?.let(IconLoader::key) ?: ""}"
+      "${fontFamily ?: ""},$fontWeight,$letterSpacing,$lineHeight,$color,${image?.let(IconLoader::key) ?: ""}"
 }
 
 @OptimizedRecord

@@ -87,6 +87,7 @@ struct MarkerViewNodeRecord: Record {
   @Field var text: String = ""
   @Field var fontSize: Double = 14
   @Field var fontFamily: String?
+  @Field var fontWeight: Double = 0
   @Field var letterSpacing: Double = 0
   @Field var lineHeight: Double = -1
   @Field var color: Double = 0
@@ -97,7 +98,7 @@ struct MarkerViewNodeRecord: Record {
     "\(type.rawValue),\(childCount),\(width),\(height),\(flexDirection.rawValue),\(gap),\(paddingTop),\(paddingRight),"
       + "\(paddingBottom),\(paddingLeft),\(backgroundColor),\(borderRadius),\(borderWidth),\(borderColor),\(shadowColor),"
       + "\(shadowOpacity),\(shadowRadius),\(shadowOffsetX),\(shadowOffsetY),\(text.count):\(text),\(fontSize),"
-      + "\(fontFamily ?? ""),\(letterSpacing),\(lineHeight),\(color),\(image?.key ?? "")"
+      + "\(fontFamily ?? ""),\(fontWeight),\(letterSpacing),\(lineHeight),\(color),\(image?.key ?? "")"
   }
 }
 

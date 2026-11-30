@@ -86,6 +86,10 @@ objects (`view`, `text`, `image`) with a handful of style props:
   until they have, exactly as with `icon`.
 - Text uses fonts by their React Native name: `ReactFontManager` on Android (what `<Text>` and
   expo-font use), `UIFont(name:)` on iOS.
+- `fontWeight` is a number on the wire, 0 for "not set", which draws exactly as before. Set, Android
+  asks `ReactFontManager` for that weight (or `Typeface.create(DEFAULT, weight)` from API 28, bold
+  or normal below), iOS puts it in the font descriptor's traits (or `systemFont(ofSize:weight:)`
+  without a family), the web sets `font-weight`. It is part of the bitmap's cache key.
 
 `appearAnimation: 'pop'` uses what each platform has, so it looks different on each. iOS sets the
 SDK's own `kGMSMarkerAnimationPop` (the marker grows from its anchor, with no fade); it replaced a

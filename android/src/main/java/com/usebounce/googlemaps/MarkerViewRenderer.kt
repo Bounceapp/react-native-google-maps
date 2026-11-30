@@ -8,6 +8,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import androidx.annotation.MainThread
 import com.facebook.react.common.assets.ReactFontManager
 import kotlin.math.ceil
@@ -110,13 +111,25 @@ internal object MarkerViewRenderer {
     canvas.drawBitmap(image, null, rect, paint)
   }
 
+  private fun typeface(context: Context, node: MarkerViewNodeRecord): Typeface {
+    val weight = node.fontWeight.toInt()
+    val family = node.fontFamily
+    return when {
+      weight == 0 -> family?.let { ReactFontManager.getInstance().getTypeface(it, Typeface.NORMAL, context.assets) }
+        ?: Typeface.DEFAULT
+      family != null -> ReactFontManager.getInstance().getTypeface(family, weight, false, context.assets)
+      // Typeface.create takes a weight from API 28; before it only bold is available.
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> Typeface.create(Typeface.DEFAULT, weight, false)
+      else -> Typeface.defaultFromStyle(if (weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+    }
+  }
+
   /** In dp, like everything drawn here: the canvas is scaled to the density, and Skia draws the glyphs at it. */
   private fun textPaint(context: Context, node: MarkerViewNodeRecord) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = argb(node.color)
     textSize = node.fontSize.toFloat()
     // Fonts loaded by expo-font, or bundled in assets/fonts, as <Text> finds them.
-    typeface = node.fontFamily?.let { ReactFontManager.getInstance().getTypeface(it, Typeface.NORMAL, context.assets) }
-      ?: Typeface.DEFAULT
+    typeface = typeface(context, node)
     // Paint takes letter spacing in ems.
     if (node.letterSpacing != 0.0) letterSpacing = (node.letterSpacing / node.fontSize).toFloat()
   }

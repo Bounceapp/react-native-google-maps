@@ -63,6 +63,7 @@ const expected: Record<string, string[]> = {
     text: 0,
     fontSize: 0,
     fontFamily: 0,
+    fontWeight: 0,
     letterSpacing: 0,
     lineHeight: 0,
     color: 0,

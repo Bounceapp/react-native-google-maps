@@ -34,13 +34,16 @@ Maps and clustering are out of scope until a consumer needs them.
   mapId="…" / mapStyle={[…]}
   padding={{ top, right, bottom, left }}
   onMarkerPress={({ id }) => …}
-  onCameraIdle={({ camera, bounds, gesture }) => …}
+  onCameraIdle={({ camera, bounds, previous, gesture }) => …}
 />
 
 mapRef.current.animateCamera({ center, zoom }, { duration })
 mapRef.current.fitBounds(coordinates, { padding, animated })
 mapRef.current.getCamera() / getBounds()
 ```
+
+The SDKs don't report which gesture moved the camera (Android gives a reason, iOS a boolean), so
+`onCameraIdle` carries both the new and the `previous` camera, kept in JS, and the consumer compares.
 
 Shapes follow the marker pattern exactly: a `Differ` per type in JS, a `FeatureLayer` per type
 natively (`WebShapeLayer` on web), one `apply…` view function each. They aren't tappable, the

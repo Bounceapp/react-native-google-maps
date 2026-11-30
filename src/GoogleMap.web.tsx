@@ -63,6 +63,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     return size.current;
   };
   // Read by map listeners and the ref, which outlive the render they were created in.
+  const settled = useRef<Required<Camera>>(null);
   const latest = useRef(props);
   useLayoutEffect(() => {
     latest.current = props;
@@ -116,6 +117,8 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     let cancelled = false;
     const listeners: google.maps.MapsEventListener[] = [];
     const p = latest.current;
+    const { center, zoom, bearing = 0, tilt = 0 } = p.initialCamera;
+    settled.current = { center, zoom, bearing, tilt };
     ready.reopen();
     const resizeObserver =
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => syncMarkers());
@@ -171,9 +174,10 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
           latest.current.onCameraMoveStart?.({ gesture: !apiMove.current });
         }),
         instance.addListener('idle', () => {
-          const event = cameraEvent(instance, !apiMove.current);
+          const event = cameraEvent(instance, !apiMove.current, settled.current!);
           moving.current = false;
           if (!event) return;
+          settled.current = event.camera;
           latest.current.onCameraIdle?.(event);
         })
       );
@@ -438,10 +442,14 @@ function readBounds(map: google.maps.Map): Bounds | undefined {
   };
 }
 
-function cameraEvent(map: google.maps.Map, gesture: boolean): CameraEvent | undefined {
+function cameraEvent(
+  map: google.maps.Map,
+  gesture: boolean,
+  previous: Required<Camera>
+): CameraEvent | undefined {
   const bounds = readBounds(map);
   if (!bounds || !map.getCenter()) return undefined;
-  return { camera: readCamera(map), bounds, gesture };
+  return { camera: readCamera(map), bounds, previous, gesture };
 }
 
 function toGoogle(c: { latitude: number; longitude: number }): google.maps.LatLngLiteral {

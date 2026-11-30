@@ -100,7 +100,7 @@ export function StoreMap({ stores, focusedId, onFocus }: Props) {
       markers={markers}
       padding={{ top: 0, right: 0, bottom: 300, left: 0 }}
       onMarkerPress={({ id }) => onFocus(id)}
-      onCameraIdle={({ camera, bounds, gesture }) => {}}
+      onCameraIdle={({ camera, bounds, previous, gesture }) => {}}
       apiKey={WEB_MAPS_KEY} // web only
       mapId={WEB_MAP_ID} // web only, required for markers
     />
@@ -217,7 +217,9 @@ cost in the chart above. Here `markers` is an array of data:
 Polylines, polygons and circles work the same way.
 
 **Events fire once, not per frame.** `onCameraIdle` fires when a move ends, with the camera,
-bounds and whether a gesture caused it. There is no per-frame region event to throttle.
+bounds, the `previous` camera the move started from and whether a gesture caused it. To tell a pan
+from a zoom, compare `camera.zoom` with `previous.zoom`. There is no per-frame region event to
+throttle.
 
 **Built for the New Architecture.** Diffs go to native through Expo view functions (JSI calls on
 the native view) instead of props, so a marker update never re-sends the whole array and never

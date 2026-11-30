@@ -67,7 +67,7 @@ type NativeProps = ViewProps &
     onMapPress?: NativeEvent<MapPressEvent>;
     onMarkerPress?: NativeEvent<MarkerPressEvent>;
     onCameraMoveStart?: NativeEvent<{ gesture: boolean }>;
-    onCameraIdle?: NativeEvent<CameraEvent>;
+    onCameraIdle?: NativeEvent<Omit<CameraEvent, 'previous'>>;
     ref?: Ref<NativeMethods>;
   };
 
@@ -104,6 +104,8 @@ export function GoogleMap({
   ...props
 }: GoogleMapProps & { ref?: Ref<GoogleMapRef> }) {
   const nativeRef = useRef<NativeMethods>(null);
+  const { center, zoom, bearing = 0, tilt = 0 } = props.initialCamera;
+  const settled = useRef<Required<Camera>>({ center, zoom, bearing, tilt });
   const size = useRef({ width: 0, height: 0 });
   const [markerDiffer] = useState(() => new Differ<MarkerData, WireMarker>(toWireMarker));
   const [polylineDiffer] = useState(() => new Differ<PolylineData, WirePolyline>(toWirePolyline));
@@ -220,7 +222,10 @@ export function GoogleMap({
       onMapPress={onPress && ((e) => onPress(e.nativeEvent))}
       onMarkerPress={onMarkerPress && ((e) => onMarkerPress(e.nativeEvent))}
       onCameraMoveStart={onCameraMoveStart && ((e) => onCameraMoveStart(e.nativeEvent))}
-      onCameraIdle={onCameraIdle && ((e) => onCameraIdle(e.nativeEvent))}
+      onCameraIdle={(e) => {
+        onCameraIdle?.({ ...e.nativeEvent, previous: settled.current });
+        settled.current = e.nativeEvent.camera;
+      }}
     />
   );
 }

@@ -151,8 +151,10 @@ async function mount(extra: Partial<GoogleMapProps> = {}, node: object = {}) {
   const map = FakeMap.instances[0];
   // The map's first idle: projection exists, the component reports ready.
   await act(async () => map.fire('idle'));
+  const firstIdle = onCameraIdle.mock.calls[0]?.[0];
   onCameraIdle.mockClear();
   return {
+    firstIdle,
     ref,
     map,
     renderer,
@@ -312,5 +314,24 @@ describe('GoogleMap (web)', () => {
 
     await act(async () => map.drag());
     expect(onCameraIdle).toHaveBeenLastCalledWith(expect.objectContaining({ gesture: true }));
+  });
+
+  it('reports the initial camera as previous on the first idle, then each idle camera', async () => {
+    const { ref, firstIdle, onCameraIdle } = await mount();
+    expect(firstIdle.previous).toEqual({ ...CAMERA, bearing: 0, tilt: 0 });
+
+    await act(async () => ref.current!.animateCamera({ zoom: 14 }, { duration: 0 }));
+    await settle();
+    expect(onCameraIdle).toHaveBeenLastCalledWith(
+      expect.objectContaining({ previous: firstIdle.camera })
+    );
+    const second = onCameraIdle.mock.lastCall![0];
+    expect(second.camera.zoom).toBe(14);
+
+    await act(async () => ref.current!.animateCamera({ zoom: 15 }, { duration: 0 }));
+    await settle();
+    expect(onCameraIdle).toHaveBeenLastCalledWith(
+      expect.objectContaining({ previous: second.camera })
+    );
   });
 });

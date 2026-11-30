@@ -227,6 +227,11 @@ export type MapStyleElement = {
 export type CameraEvent = {
   camera: Required<Camera>;
   bounds: Bounds;
+  /**
+   * The camera the map was resting at before this move: the `camera` of the previous
+   * `onCameraIdle`, or the initial camera for the first one.
+   */
+  previous: Required<Camera>;
   /** True when the move was started by the user (pan, pinch, …), false when started by code. */
   gesture: boolean;
 };

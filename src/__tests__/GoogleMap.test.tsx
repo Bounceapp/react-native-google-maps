@@ -219,7 +219,10 @@ describe('GoogleMap (native)', () => {
     await fire('onCameraIdle', { gesture: true });
     expect(onMarkerPress).toHaveBeenCalledWith({ id: 'a' });
     expect(onPress).toHaveBeenCalledWith({ coordinate: { latitude: 1, longitude: 2 } });
-    expect(onCameraIdle).toHaveBeenCalledWith({ gesture: true });
+    expect(onCameraIdle).toHaveBeenCalledWith({
+      gesture: true,
+      previous: { ...CAMERA, bearing: 0, tilt: 0 },
+    });
   });
 
   it('serialises mapStyle once per change', async () => {
@@ -331,6 +334,40 @@ describe('GoogleMap (native)', () => {
       const event = { nativeEvent: { layout: { x: 0, y: 0, width: 1, height: 1 } } };
       await act(async () => mockNative.props.onLayout(event));
       expect(onLayout).toHaveBeenCalledWith(event);
+    });
+  });
+
+  describe('onCameraIdle previous', () => {
+    const bounds = {
+      northEast: { latitude: 1, longitude: 1 },
+      southWest: { latitude: 0, longitude: 0 },
+    };
+    const idle = (zoom: number) => ({
+      camera: { center: { latitude: 10, longitude: 20 }, zoom, bearing: 0, tilt: 0 },
+      bounds,
+      gesture: true,
+    });
+
+    it('passes the initial camera as previous on the first idle, then each earlier idle camera', async () => {
+      const onCameraIdle = jest.fn();
+      await render(<GoogleMap initialCamera={CAMERA} onCameraIdle={onCameraIdle} />);
+
+      await fire('onCameraIdle', idle(14));
+      expect(onCameraIdle.mock.lastCall![0].previous).toEqual({ ...CAMERA, bearing: 0, tilt: 0 });
+
+      await fire('onCameraIdle', idle(15));
+      expect(onCameraIdle.mock.lastCall![0].previous).toEqual(idle(14).camera);
+      expect(onCameraIdle.mock.lastCall![0].camera).toEqual(idle(15).camera);
+    });
+
+    it('tracks idles that happened before a handler was added', async () => {
+      const onCameraIdle = jest.fn();
+      const { rerender } = await render(<GoogleMap initialCamera={CAMERA} />);
+      await fire('onCameraIdle', idle(14));
+
+      await rerender(<GoogleMap initialCamera={CAMERA} onCameraIdle={onCameraIdle} />);
+      await fire('onCameraIdle', idle(15));
+      expect(onCameraIdle.mock.lastCall![0].previous).toEqual(idle(14).camera);
     });
   });
 });

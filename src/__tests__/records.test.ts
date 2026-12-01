@@ -12,7 +12,7 @@ import type {
   WirePolygon,
   WirePolyline,
   WireViewNode,
-} from '../components/lib/wire';
+} from '../components/GoogleMap/helpers/wire';
 import type { Camera, EdgeInsets, LatLng } from '../types';
 
 // `Record<keyof T, 0>` makes TypeScript insist that every field of T is listed, so the expected

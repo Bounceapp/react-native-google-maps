@@ -1,8 +1,8 @@
 # react-native-google-maps design
 
 A thin React Native binding over the official Google Maps SDKs: Maps SDK for Android,
-Maps SDK for iOS and the Maps JavaScript API on web. One TypeScript interface, three
-implementations.
+Maps SDK for iOS and the Maps JavaScript API on web. One TypeScript interface, one native
+implementation and one web implementation, which runs on React DOM or react-native-web.
 
 ## Goals
 
@@ -10,40 +10,17 @@ implementations.
    (diffing, icon loading, lifecycle wiring, prop mapping).
 2. **Low overhead.** No RN view per marker, no view snapshots on the hot path, only changed
    markers cross the JS/native boundary.
-3. **iOS, Android and web from one API.**
+3. **iOS, Android and web from one API.** Web means React DOM (Next.js, Vite…) as well as
+   react-native-web.
 4. **Tested.** Unit tests (JS, Kotlin, Swift), E2E on all three platforms, and memory and
    performance regression tests.
 
 ## Non-goals
 
-Not a react-native-maps replacement. Callouts, heatmaps, KML/GeoJSON, overlays, Apple
-Maps and clustering are out of scope until a consumer needs them.
+Not a react-native-maps replacement: see the README's "Scope". The API is in the README and
+`src/components/GoogleMap/types.ts`.
 
-## Public API
-
-```tsx
-<GoogleMap
-  ref={mapRef}
-  style={{ flex: 1 }}
-  initialCamera={{ center: { latitude: 38.72, longitude: -9.14 }, zoom: 13 }}
-  markers={markers}          // MarkerData[] — plain objects, diffed by id
-  polylines={polylines}      // PolylineData[] — plain objects, diffed by id
-  polygons={polygons}        // PolygonData[]  — same
-  circles={circles}          // CircleData[]   — same
-  mapType="normal" | "satellite" | "hybrid" | "terrain"
-  mapId="…" / mapStyle={[…]}
-  padding={{ top, right, bottom, left }}
-  onMarkerPress={({ id }) => …}
-  onCameraIdle={({ camera, bounds, gesture }) => …}
-/>
-
-mapRef.current.animateCamera({ center, zoom }, { duration, padding })
-mapRef.current.fitBounds(coordinates, { padding, animated })
-mapRef.current.getCamera() / getBounds()
-```
-
-Shapes follow the marker pattern: a `Differ` per type in JS, a `FeatureLayer` per type natively
-(`WebShapeLayer` on web), one `apply…` view function each. They aren't tappable on any platform.
+## Decisions
 
 ### Why markers are data, not components
 
@@ -58,8 +35,8 @@ are plain objects:
   icon key, so 300 pins with three icon variants mean three decoded bitmaps.
 - A tap sends back only the marker's `id`. The SDKs' info window and camera centering are off.
 
-Icons are `ImageSourcePropType` (`require('./pin.png')` or `{ uri }`), loaded natively, scaled
-and cached.
+Shapes follow the same pattern: a `Differ` per type in JS, a `FeatureLayer` per type natively
+(`WebShapeLayer` on web), one `apply…` view function each. They aren't tappable.
 
 ### Why `iconView` is a description, not React views
 
@@ -87,6 +64,34 @@ The diff is sent with an imperative `applyMarkers(diff)` call. A prop is state, 
 it would have to carry the whole array (what we're avoiding) or a diff that native must not
 re-apply on an unrelated re-render. The cost is that JS has to wait for `onMapReady`.
 
+### Why web first
+
+`components/GoogleMap/GoogleMap.tsx`, the file TypeScript and any bundler without React Native's
+platform extensions resolve, re-exports the React DOM map (`GoogleMap.react.tsx`). Metro picks
+`GoogleMap.native.tsx` on iOS and Android and `GoogleMap.web.tsx` on web. So a Next.js or Vite app
+gets a working map without aliasing `react-native` to react-native-web, and an app that does use
+react-native-web gets `style` and `onLayout` as React Native has them.
+
+The two web variants share their logic (`useGoogleMap.ts`) and differ only in the element around
+the map: a `div` with `style` flattened onto it, or a react-native-web `View`. The `div` is the
+map's box through `contain: layout`, not `position: relative`, which would beat the app's
+`className`. A helper that needs React Native natively is split the same way: `processColor.ts`
+parses colours on web (hex and `rgb()` in JS, the rest through a canvas), `processColor.native.ts`
+uses React Native's. The `react` Jest project maps both packages to a module that throws.
+
+The cost: a `require()`d image is an asset number only Metro's registry can resolve, so on React
+DOM an icon is a `{ uri }` or the URL string its bundler gives for an imported image.
+
+### Why the package ships React-Compiler output
+
+The build runs the React Compiler over tsc's output (`internal/module_scripts/react-compiler.js`),
+so the source needs no `useMemo`. An app's compiler can't do it for us: Expo's skips
+`node_modules`. The output imports `react/compiler-runtime` (React 19, which `ref` as a prop needs
+anyway). The same pass turns JSX into `react/jsx-runtime` calls, as Expo's own packages ship:
+tsc keeps the JSX for the compiler, and Vite and webpack don't parse JSX in a dependency's `.js`.
+The build fails if a published file isn't plain JavaScript. Jest, the example and the bench app
+compile `src/` the same way, so tests and E2E run what ships.
+
 ### Compared with other map libraries
 
 - **react-native-maps**: a native view per marker, snapshotted on Android. That is the root cause
@@ -99,7 +104,7 @@ re-apply on an unrelated re-render. The cost is that JS has to wait for `onMapRe
 
 ### Readiness
 
-`GoogleMap.tsx` holds marker diffs and ref commands until `onMapReady`: on Android, Fabric mounts
+`GoogleMap.native.tsx` holds marker diffs and ref commands until `onMapReady`: on Android, Fabric mounts
 the native view after the JS commit, so even layout effects can run too early.
 
 `onMapReady` means the same on every platform: the map exists **and** has a non-zero size, so
@@ -108,8 +113,8 @@ layout, so the views check the size themselves. On web, Maps JS also fires `idle
 events in a 0×0 container; those are dropped until the container has a size. The event carries
 the size, because `fitBounds` does its maths in JS.
 
-`fitBounds` works out the zoom in JS (`components/lib/fitBounds.ts`, Web Mercator, 256 px
-tiles), since it needs the map's size, then moves to the centre of the coordinates with its
+`fitBounds` works out the zoom in JS (`components/GoogleMap/helpers/fitBounds.ts`, Web Mercator,
+256 px tiles), since it needs the map's size, then moves to the centre of the coordinates with its
 insets as the move's padding. A padded move puts its `center` in the middle of the view minus that
 padding, so `fitBounds` and `animateCamera` with `padding` share one shift. It is rotated by the
 bearing the map will show and ignores tilt. Only a `center` the caller gives is shifted: the
@@ -124,18 +129,16 @@ the move's padding shifts it. `fitBounds` doesn't clamp its zoom: the move does,
 It only caps a single point, which fits at any zoom, at 22.
 
 Android's `minZoomLevel` can't be trusted for this. It says 2, but some views show no less than 3,
-depending on their size and density (on a Pixel emulator: 3 at 411×813 dp, 2 at 274×501 dp), and
-the SDK raises a zoom about the view's centre, not the padded one: a padded move asked below that
-floor landed 270 dp from the centre instead of 100 for 200 dp of padding. The map's own `padding`
-prop has the same problem, so every move given padding (`fitBounds` always is), and every move on
-a map with a `padding` prop, has its zoom clamped, even when no padding shifts the target. No API
-reports the floor, so before a padded move below `floorBound` the view asks for zoom 0 and reads the zoom the SDK shows instead,
-then puts the camera back, in the same main-thread task (`zoomFloor`). The bound is
-`minZoomLevel + 3`, raised for a view so large that one more than the zoom whose world spans its
-longest side, in pixels, is higher. Moves further in skip the probe, so most moves don't pay for
-it. Measuring it once doesn't work: it follows the view's size, and reads 2 until the map has
-drawn. The probe's move-start is the padded move's own, and the SDK reports one idle, after the
-move. On iOS, `minZoom` is the zoom the map shows (2 on an iPhone 17 Pro simulator).
+depending on size and density, and the SDK raises a zoom about the view's centre, not the padded
+one (a padded move below that floor landed 270 dp from the centre instead of 100). So every move
+with padding, from the move or the `padding` prop, has its zoom clamped. No API reports the floor,
+so before a padded move below `floorBound` (`minZoomLevel + 3`, higher for very large views) the
+view asks for zoom 0, reads the zoom the SDK shows, and puts the camera back, in one main-thread
+task (`zoomFloor`). It can't be measured once: it follows the view's size, and reads 2 until the
+map has drawn. The probe adds no camera events. An animated move starts a frame after its probe:
+Play services 24 can report an animation started in the probe's frame as finished before it moves,
+so `getCamera` read when it resolves gets the old camera. A move made during that frame interrupts
+it, as it would have without the wait. On iOS, `minZoom` is the zoom the map shows.
 `19-padded-camera.yaml` checks a padded move at both ends.
 
 On web, the same maths runs in JS (`padCenter`). Maps JS has no padding, so the component keeps
@@ -147,19 +150,14 @@ the prop's. Changing the prop doesn't move the map: the target it reports change
 zoom is clamped to `minZoom`/`maxZoom` and to 0–22 (what Maps JS clamps to), padded or
 not. A raster map ignores `bearing`, so the shift is north-up there.
 
-An animated move resolves once the camera has arrived, so `getCamera` then reads the target. Android
-resolves from the SDK's `onFinish`, and web from its own last animation frame. On web, a later
-move or a drag stops the animation, as on Android: the drag's move is then reported as a gesture.
-Moves take their turn in the order they were called, so `fitBounds` awaits the map once, as
-`animateCamera` does. On iOS, the
-`CATransaction` completion is too early: it fires when Core Animation's timing ends, before the SDK
-has drawn the last frames, and `mapView.camera` still reads short of the target (4.54 for 4.5).
-So it resolves the move only if `mapView.camera` already reads the target. Otherwise it arms the
-move, which resolves on the next `idleAt` (about 35 ms later), or after 500 ms if none comes: after
-an interrupted animation the idle can be over a second late. An idle before the completion is the
-previous move's, and doesn't count. `03-camera.yaml` checks it. Web animates longitude the short
-way round, as the SDKs do: a padded target can cross the antimeridian, where all three platforms
-wrap it to [-180, 180).
+An animated move resolves once the camera has arrived, so `getCamera` then reads the target.
+Android resolves from the SDK's `onFinish`, web from its last animation frame (a later move or a
+drag stops it, and the drag is reported as a gesture). Moves run in call order. On iOS the
+`CATransaction` completion fires before the SDK has drawn the last frames (`mapView.camera` reads
+4.54 for 4.5), so the move resolves then only if the camera already reads the target; otherwise on
+the next `idleAt`, or after 500 ms. An idle before the completion is the previous move's.
+`03-camera.yaml` checks it. Longitude animates the short way round and wraps to [-180, 180) on all
+three platforms.
 
 A later command replaces a running animation on every platform: the SDKs cancel theirs, and on web
 each frame of the JS animation first checks that no later move has started, and stops if one has.
@@ -220,7 +218,8 @@ GoogleMaps 9.4.0.
 
 | Layer | Tool | Covers |
 |---|---|---|
-| JS unit | Jest | diffing, normalisation, prop mapping, web adapter (mocked `google.maps`) |
+| JS unit | Jest, three projects: `native`, `web` (react-native-web) and `react` (React DOM, failing if React Native loads) | diffing, normalisation, prop mapping, web adapter (mocked `google.maps`) |
+| Consumer mock | `src/mock/`, published through `mock/package.json` (the package has no `exports` map) | web first like the map (`GoogleMap.react.tsx`, `GoogleMap.native.tsx`, shared `useGoogleMap.ts`). Nothing native or Jest-specific, so it runs in Vitest. `mock.test.tsx` and `mock.react.test.ts` fail when it drifts from `index.ts` |
 | Android unit | JUnit (plain JVM) | marker registry, hit testing, icon sizes, lifecycle |
 | iOS unit | XCTest | marker registry, icon cache keys |
 | E2E native | Maestro on the example app | render, marker tap, camera commands, navigation push/pop |
@@ -251,10 +250,6 @@ Android, Pixel emulator (Android 16), react-native-maps 1.29.11, React Native 0.
 | react-native-maps `image` | 2000 | 185 ms | 1127 ms | 250 ms | 400 ms | 337 MB | +103 |
 | react-native-maps view | 2000 | 291 ms | 1481 ms | 57 ms | 4400 ms | 525 MB | +133 |
 
-At 300 markers nothing is slow; the win is memory over navigation. At 2000, react-native-maps'
-UI thread freezes (a 250 ms p90 with `image` markers, a 4.4 s stall with views) while
-react-native-google-maps stays where it was at 300, with 150–340 MB less memory.
-
 iOS, iPhone 17 Pro simulator (iOS 26.5), react-native-maps 1.29.11 on GoogleMaps 9.4.0 vs
 react-native-google-maps on GoogleMaps 11.2.0, 2026-10-18. One library per build, so separate
 runs; only differences in RSS mean anything:
@@ -268,9 +263,5 @@ runs; only differences in RSS mean anything:
 | react-native-maps `image` | 2000 | 8 ms | 21.5 ms | 201 ms | 222 ms | 0 / 376 | 600 MB | +93 |
 | react-native-maps view | 2000 | 9 ms | **53.9 ms** | 302 ms | 351 ms | **11 / 352** | 740 MB | +135 |
 
-On iOS, `image` markers keep up on the JS thread, and the simulator can't measure the UI thread.
-Memory over navigation is where they separate: at 2000 markers, +29 MB against +93 and +135 MB.
-Our mount commit is higher because the first diff converts every marker in one call; it is paid
-once and doesn't show in ready time.
-
-An emulator on a laptop is not a low-end phone: relative numbers are what count.
+Our iOS mount commit is higher because the first diff converts every marker in one call; it is
+paid once and doesn't show in ready time. The README reads the numbers.

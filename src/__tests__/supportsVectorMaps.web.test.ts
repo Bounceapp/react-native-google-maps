@@ -17,12 +17,13 @@ const loseContext = jest.fn();
 function fakeGL(renderer?: string) {
   return {
     getParameter: (p: number) => (p === UNMASKED_RENDERER_WEBGL ? renderer : null),
-    getExtension: (name: string) =>
-      name === 'WEBGL_lose_context'
-        ? { loseContext }
-        : name === 'WEBGL_debug_renderer_info' && renderer !== undefined
-          ? { UNMASKED_RENDERER_WEBGL }
-          : null,
+    getExtension: (name: string) => {
+      if (name === 'WEBGL_lose_context') return { loseContext };
+      if (name === 'WEBGL_debug_renderer_info' && renderer !== undefined) {
+        return { UNMASKED_RENDERER_WEBGL };
+      }
+      return null;
+    },
   };
 }
 

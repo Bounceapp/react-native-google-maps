@@ -146,9 +146,12 @@ jobs:
       - run: xcrun simctl install "$UDID" example/ios/build/Build/Products/Release-iphonesimulator/RNGoogleMapsExample.app
       - run: maestro --device "$UDID" test -e APP_ID=com.usebounce.googlemaps.example flows/
         working-directory: example/e2e
+      # Maestro names each run's folders after the flows, whose colons upload-artifact refuses.
+      - run: tar -czf maestro-tests.tgz -C ~/.maestro tests || true
+        if: failure()
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
-        with: { name: maestro-ios, path: ~/.maestro/tests }
+        with: { name: maestro-ios, path: maestro-tests.tgz }
 
   # Android E2E in three jobs: the APK is built once, then the Maestro flows and the memory script
   # run in parallel, each on its own emulator.
@@ -207,6 +210,15 @@ jobs:
           # A phone-sized screen. The default device is 320×640, where the example's button panel
           # covers half the map and the flows' markers end up underneath it.
           profile: pixel_7
+          # The action's default options, plus a filter on the emulator's output. With the software
+          # GPU (swiftshader_indirect), every frame logs "internal_glFenceSync … invalid GLESv2
+          # context version" and "Failed to create EGL fence sync": harmless (the renderer falls back
+          # to a full wait), but some 2,700 lines that bury the rest. The action starts the emulator
+          # with `sh -c "emulator … <options> &"`, so the pipe applies to its output; grep writes to
+          # stderr, where the action looks for "invalid command-line parameter".
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim 2>&1 | grep --line-buffered -v -e glFenceSync -e fence.sync >&2'
+          # Not `auto`: the action would append `-accel off` after the pipe, as arguments to grep.
+          disable-linux-hw-accel: false
           # The google_apis image's setup app often hangs on a CI first boot, and its "isn't
           # responding" dialog then covers the app under test, so hide such dialogs, and close one
           # that is already up: the setting only stops new ones. (A run that also disabled the setup
@@ -214,16 +226,24 @@ jobs:
           # A Maestro tap is touch down, 100 ms, touch up. When the emulator stalls in between, the
           # touch is held past Android's 400 ms long-press timeout and the map reports no press at
           # all, so the timeout is raised. The logcat is kept for failures.
+          # On a fresh emulator, Maestro's connection to its driver can drop just after installing it
+          # ("UNAVAILABLE: Network closed"), failing whichever flow runs first. So a warm-up run, whose
+          # result doesn't count, installs the driver and opens the map once; the suite reuses that
+          # driver.
           script: |
             adb shell settings put global hide_error_dialogs 1
             adb shell settings put secure long_press_timeout 1500
             adb logcat -c && (adb logcat -v time > logcat.txt &)
             adb install app-release.apk
             adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
-            cd example/e2e && maestro test -e APP_ID=com.usebounce.googlemaps.example flows/
+            cd example/e2e && (maestro test -e APP_ID=com.usebounce.googlemaps.example subflows/open-map.yaml || true)
+            cd example/e2e && maestro test --no-reinstall-driver -e APP_ID=com.usebounce.googlemaps.example flows/
+      # Maestro names each run's folders after the flows, whose colons upload-artifact refuses.
+      - run: tar -czf maestro-tests.tgz -C ~/.maestro tests || true
+        if: failure()
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
-        with: { name: maestro-android, path: "~/.maestro/tests\nlogcat.txt" }
+        with: { name: maestro-android, path: "maestro-tests.tgz\nlogcat.txt" }
 
   android-memory:
     name: Android memory
@@ -249,6 +269,15 @@ jobs:
           # A phone-sized screen. The default device is 320×640, where the example's button panel
           # covers half the map and the flows' markers end up underneath it.
           profile: pixel_7
+          # The action's default options, plus a filter on the emulator's output. With the software
+          # GPU (swiftshader_indirect), every frame logs "internal_glFenceSync … invalid GLESv2
+          # context version" and "Failed to create EGL fence sync": harmless (the renderer falls back
+          # to a full wait), but some 2,700 lines that bury the rest. The action starts the emulator
+          # with `sh -c "emulator … <options> &"`, so the pipe applies to its output; grep writes to
+          # stderr, where the action looks for "invalid command-line parameter".
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim 2>&1 | grep --line-buffered -v -e glFenceSync -e fence.sync >&2'
+          # Not `auto`: the action would append `-accel off` after the pipe, as arguments to grep.
+          disable-linux-hw-accel: false
           # The google_apis image's setup app often hangs on a CI first boot, and its "isn't
           # responding" dialog then covers the app under test, so hide such dialogs, and close one
           # that is already up: the setting only stops new ones. (A run that also disabled the setup
@@ -263,6 +292,8 @@ jobs:
             adb install app-release.apk
             adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
             ADB=adb example/e2e/memory/measure-android.sh
+      - run: tar -czf maestro-tests.tgz -C ~/.maestro tests || true
+        if: failure()
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
-        with: { name: maestro-android-memory, path: "~/.maestro/tests\nlogcat.txt" }
+        with: { name: maestro-android-memory, path: "maestro-tests.tgz\nlogcat.txt" }

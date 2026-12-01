@@ -1,6 +1,6 @@
 // Flat shapes sent across the JS/native boundary. Flat records with primitive fields are the
 // cheapest thing for Expo Modules to convert on both platforms.
-import { processColor, type ImageSourcePropType } from 'react-native';
+import type { ImageSourcePropType } from 'react-native';
 
 import type {
   CircleData,
@@ -9,7 +9,9 @@ import type {
   MarkerViewNode,
   PolygonData,
   PolylineData,
-} from '../../types';
+} from '../../../types';
+import { isDev } from './dev';
+import { processColor } from './processColor';
 import { resolveIcon } from './resolveIcon';
 
 export type WireIcon = {
@@ -306,6 +308,7 @@ export function toWireCircle(circle: CircleData): WireCircle {
 }
 
 function flatten(coordinates: LatLng[]): number[] {
+  // oxlint-disable-next-line unicorn/no-new-array -- preallocates the length
   const flat = new Array<number>(coordinates.length * 2);
   coordinates.forEach((c, i) => {
     flat[i * 2] = c.latitude;
@@ -315,10 +318,10 @@ function flatten(coordinates: LatLng[]): number[] {
 }
 
 function toArgb(color: string | undefined, fallback: number): number {
-  const processed = color == null ? null : processColor(color);
-  if (typeof processed === 'number') return processed;
+  const processed = color == null ? undefined : processColor(color);
+  if (processed !== undefined) return processed;
   // An unknown colour name, or a PlatformColor / DynamicColorIOS, which come back as objects.
-  if (__DEV__ && color != null) {
+  if (isDev() && color != null) {
     console.warn(
       `react-native-google-maps: can't use the colour ${JSON.stringify(color)} for a shape or marker view, so it gets the default. Use a CSS colour string.`
     );

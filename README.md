@@ -32,7 +32,8 @@
 ## What it is
 
 One `<GoogleMap>` component and one TypeScript API, backed by the Maps SDK for Android, the Maps
-SDK for iOS (Google Maps, not Apple Maps) and the Maps JavaScript API on web.
+SDK for iOS (Google Maps, not Apple Maps) and the Maps JavaScript API on web, through
+react-native-web or in a plain React DOM app (Next.js, Vite…), with server rendering.
 
 It started as the replacement for react-native-maps in the [Bounce](https://usebounce.com) apps,
 where an Android memory leak and a search map with hundreds of store pins left a slow UI thread
@@ -40,14 +41,12 @@ and a growing heap. It deliberately does less than react-native-maps:
 
 - **Much faster with many markers.** At 2000 markers on Android, react-native-maps stalls the UI
   thread for 400 ms to 4.4 s per bad frame. react-native-google-maps stays at 32 ms, the same as at 300. [Numbers below](#benchmarks).
-- **Close to the bare SDKs.** No React view per marker, no bitmap snapshots, no per-frame
-  events. The library adds an id-keyed diff, an icon cache, lifecycle wiring and fixes for a few
-  SDK bugs. Everything else is the SDK.
-- **Android, iOS and web from one API.** Same props, same events, same ref commands.
-  The differences that remain are [listed](#platform-differences), not discovered.
+- **Close to the bare SDKs.** The library adds an id-keyed diff, an icon cache, lifecycle wiring
+  and fixes for a few SDK bugs. Everything else is the SDK.
+- **Android, iOS and web from one API.** The differences that remain are
+  [listed](#platform-differences), not discovered.
 - **Built on modern Expo.** An [Expo module](https://docs.expo.dev/modules/overview/) for the New
-  Architecture (Fabric + JSI) only: typed records instead of reflection, view functions instead of
-  bridge commands, no legacy bridge code paths, no config plugin.
+  Architecture (Fabric + JSI) only, with no legacy bridge code paths.
 
 ## Quickstart
 
@@ -72,7 +71,8 @@ needed to change the Maps SDK version (see [Maps SDK version](#maps-sdk-version)
 ```
 
 Then rebuild the native app (`npx expo prebuild` or `npx expo run:ios|android`). On web, pass
-`apiKey` (and `mapId`, which markers need) as props.
+`apiKey` (and `mapId`, which markers need) as props. A React DOM app needs no react-native-web
+([details](#react-dom-without-react-native-web)).
 
 ```tsx
 import { GoogleMap, type GoogleMapRef, type MarkerData } from '@bounceapp/react-native-google-maps';
@@ -194,11 +194,8 @@ What the numbers say, and what they don't:
 - **An emulator on a laptop is not a low-end phone.** Compare the libraries with each other,
   not with your device.
 
-Full tables (ready time, mount cost, 300-marker iOS rows), method and caveats are in
-[docs/DESIGN.md](docs/DESIGN.md#benchmark). To reproduce, see [AGENTS.md](AGENTS.md#commands);
-`pnpm e2e:bench:android` and `pnpm e2e:bench:ios` drive the runs and print the tables.
-The scripts currently reject the library name the app uses for react-native-google-maps; see the
-bench note in AGENTS.md.
+Full tables are in [docs/DESIGN.md](docs/DESIGN.md#benchmark). To reproduce, see
+[AGENTS.md](AGENTS.md#commands) (including its known bench-script bug).
 
 ## How it stays fast
 
@@ -230,16 +227,16 @@ only paused and resumed on detach and re-attach. Re-creating it on every re-atta
 300-marker map in a loop and fails if the heap keeps growing.
 
 **SDK bugs are fixed, not passed on.** Both native SDKs can give a tap to the wrong one of
-overlapping markers: a focused pin raised above its neighbours loses the tap to one underneath.
-react-native-google-maps resolves the tap itself: of the markers under the finger, the one whose
-anchor (its position on the map) is nearest gets it, so a tap aimed at one of several dense pins
-reaches it; on equal distance, the higher `zIndex` wins.
+overlapping markers. Here, of the markers under the finger, the one whose anchor is nearest gets
+it, then the higher `zIndex`.
 
 The reasoning behind each decision is in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## API
 
-All props and types, with docs, are in [`src/types.ts`](src/types.ts).
+All props and types, with docs, are in
+[`src/components/GoogleMap/types.ts`](src/components/GoogleMap/types.ts) (the map's props, ref and
+events) and [`src/types.ts`](src/types.ts) (markers, shapes, camera).
 
 | | |
 |---|---|
@@ -249,7 +246,7 @@ All props and types, with docs, are in [`src/types.ts`](src/types.ts).
 | **Gestures** | `scrollEnabled`, `zoomEnabled`, `rotateEnabled`, `tiltEnabled`, `zoomControlsEnabled`, `zoomControlsPosition` (web), `gestureHandling` (web) |
 | **Location** | `showsUserLocation` (native, needs the location permission) |
 | **Events** | `onMapReady`, `onPress`, `onMarkerPress`, `onMarkerHover` (web), `onCameraMoveStart`, `onCameraIdle` |
-| **Web** | `apiKey`, `mapId`, `language` |
+| **Web** | `apiKey`, `mapId`, `language`, `dataSet` (`data-*` attributes; no-op on native), `className` (React DOM only) |
 
 Ref commands, all promises that wait for the map to be ready:
 
@@ -260,12 +257,11 @@ getCamera(): Promise<Required<Camera>>
 getBounds(): Promise<Bounds>
 ```
 
-The package also exports `arcCoordinates(from, to)`: a curve between two points, for when there is no road route. It returns `LatLng[]` to pass as a polyline's `coordinates`.
-
-The package also exports `decodePolyline(encoded)` for Google's encoded polyline format, returning `LatLng[]`.
+For polylines, the package also exports `arcCoordinates(from, to)` (a curve between two points)
+and `decodePolyline(encoded)` (Google's encoded polyline format), both returning `LatLng[]`.
 
 A marker is `id` and `coordinate`, plus optional `icon` (a `require()`d image or `{ uri }`),
-`iconSize`, `anchor`, `zIndex`, `opacity`, `rotation`, `flat`, `tappable`,
+`iconSize`, `iconView` (a `view` / `text` / `image` tree drawn natively), `anchor`, `zIndex`, `opacity`, `rotation`, `flat`, `tappable`,
 `accessibilityLabel`, `appearAnimation` (`pop` or `fade`), `disappearAnimation` (`fade` on removal, opt-in)
 and `collisionBehavior` (web). Treat the arrays as immutable and keep unchanged entries referentially
 stable (`useMemo`, or rebuild only the entries that changed); that is what makes updates free.
@@ -278,6 +274,9 @@ import { supportsVectorMaps } from '@bounceapp/react-native-google-maps';
 
 const WEB_MAP_ID = supportsVectorMaps() ? VECTOR_MAP_ID : RASTER_MAP_ID;
 ```
+
+In a server render it returns `false`. That's fine for `mapId`, read only in the browser; to render
+the result as content, read it in an effect so hydration matches.
 
 ### Scope
 
@@ -320,7 +319,8 @@ those today, react-native-maps is the better choice.
 | `showsUserLocation` | ✅ (needs permission) | ✅ (needs permission) | – |
 | `mapStyle` | ignored when `mapId` is set | same | same, and markers need a `mapId`, so a styled map with markers uses cloud styling |
 | `mapType` | ✅ | ✅ | ✅ (with a `mapId`, satellite and hybrid switch to raster rendering and take a moment to load) |
-| `supportsVectorMaps()` | always `true` | always `true` | `true` when the browser passes Maps JS's own vector check (WebGL 2 on a GPU not on its blocklist; raster with only WebGL 1 or a software renderer), checked once. A few rare GPUs it blocks are left out. `false` in a server render |
+| `supportsVectorMaps()` | always `true` | always `true` | `true` when the browser passes Maps JS's own vector check (WebGL 2 on a GPU not on its blocklist; raster with only WebGL 1 or a software renderer), checked once. A few rare GPUs it blocks are left out. `false` in a server render (see above for hydration) |
+| Server rendering | – | – | ✅ renders an empty container; the map loads after hydration. Give it a size in `style` so the page doesn't shift |
 | `animateCamera` during a gesture | the gesture stops it and the promise settles | the SDK animates on; the promise settles at the end | a drag stops it and the promise settles; a scroll-wheel zoom doesn't |
 | Marker `anchor` | ✅ | ✅ | needs a known icon size: `iconSize`, a `require()`d image, or `{ uri, width, height }` |
 | Markers | `Marker` | `GMSMarker` | `AdvancedMarkerElement`, needs `mapId` (the legacy `google.maps.Marker` is deprecated and not used) |
@@ -338,6 +338,80 @@ those today, react-native-maps is the better choice.
 Polylines, polygons and circles are not tappable on any platform: a tap on one is a map press
 (`onPress`).
 
+### React DOM without react-native-web
+
+A bundler that doesn't resolve React Native's platform extensions (Next.js, Vite…) gets a React DOM
+map that imports nothing from `react-native` or `react-native-web`. It behaves as the web column
+above, except:
+
+| | React DOM | react-native-web |
+|---|---|---|
+| `style` | flattened (arrays merged) onto a `div` as CSS: numbers become pixels, React Native-only properties do nothing | as on a `View` |
+| `testID` | `data-testid` on the `div` | as on a `View` |
+| `className` | on the `div`; `style` applies after it, and the `div` has `contain: layout` so the map can fill it whatever `position` your classes give it | ignored (a `View` takes no `className`) |
+| `dataSet` | `data-*` attributes on the `div` (`{ fooBar: 1 }` is `data-foo-bar="1"`) | the same, through the `View` |
+| `onLayout` | not called | as on a `View` |
+| Marker `icon` | `{ uri }`, the URL string your bundler gives for an imported image, or Next.js's imported image (`{ src, width, height }`) | also a `require()`d image (Metro's asset registry) |
+
+Install it with your package manager (`npm install @bounceapp/react-native-google-maps`): `expo` and
+`react-native` are optional peer dependencies, which such an app doesn't need. The type declarations
+still name a few React Native types (`StyleProp<ViewStyle>` for `style`, `ImageSourcePropType` for
+`icon`). Without `react-native` installed, those props are typed `any` with `skipLibCheck` (the
+default in Next.js and Vite projects), and the declarations fail to type-check without it. Add
+`react-native` as a dev dependency to type-check them.
+Development-only warnings are on when `process.env.NODE_ENV` isn't `production`.
+
+## Testing
+
+`@bounceapp/react-native-google-maps/mock` exports the same values as the package, with a
+`GoogleMap` that loads neither native code nor Maps JS. Like the map, it renders `View`s where the
+test runner resolves React Native's platform extensions (`jest-expo`, the React Native preset) and
+plain DOM elements where it doesn't (Vitest, Jest on jsdom):
+
+```ts
+// Jest (a setup file, or the top of a test)
+jest.mock('@bounceapp/react-native-google-maps', () =>
+  require('@bounceapp/react-native-google-maps/mock')
+);
+
+// Vitest
+vi.mock('@bounceapp/react-native-google-maps', () =>
+  import('@bounceapp/react-native-google-maps/mock')
+);
+```
+
+The mock ships as ES modules, so Jest must transform it: add
+`@bounceapp/react-native-google-maps` to your `transformIgnorePatterns` exceptions.
+
+The map has the test ID `google-map` unless you set one. Each marker is a pressable child found by
+its `accessibilityLabel` (or test ID: its `accessibilityLabel`, else its `id`), and calls
+`onMarkerPress({ id })` unless `tappable: false`. The mock fires nothing by itself; fire the map's
+events on it (`mapReady`, `press`, `cameraMoveStart`, `cameraIdle`, `markerHover`).
+
+With React Native Testing Library, events are props on the map's `View`:
+
+```tsx
+await render(<Screen />);
+await fireEvent(screen.getByTestId('google-map'), 'mapReady'); // calls onMapReady
+await fireEvent.press(screen.getByLabelText('Store 7')); // calls onMarkerPress({ id })
+```
+
+With React DOM Testing Library, the map is a `div` with a `button` per marker, and events are DOM
+events whose `detail` is the handler's argument:
+
+```tsx
+render(<Screen />);
+fireEvent(screen.getByTestId('google-map'), new CustomEvent('mapReady')); // calls onMapReady
+fireEvent(screen.getByTestId('google-map'), new CustomEvent('cameraIdle', { detail: event })); // calls onCameraIdle(event)
+fireEvent.click(screen.getByLabelText('Store 7')); // calls onMarkerPress({ id })
+```
+
+`ref.getCamera()` returns `initialCamera` plus what `animateCamera` merged, `getBounds()` returns
+the camera center as both corners, and `fitBounds()` changes nothing. `decodePolyline` and
+`arcCoordinates` are the real ones. `supportsVectorMaps()` always returns `true`: the real check
+creates a WebGL context, which jsdom lacks, so it would log an error and return `false`. To test a
+raster fallback, mock `supportsVectorMaps` yourself.
+
 ## Development
 
 Node is pinned in `.tool-versions` (`mise install`) and pnpm in `package.json` (`corepack
@@ -348,7 +422,7 @@ workspace, one `pnpm-lock.yaml`) and switches on the git hooks.
 pnpm install
 cp example/.env.example example/.env   # fill in dev keys; never put keys in .env.example
 
-pnpm typecheck && pnpm lint && pnpm test   # JS (lint is oxlint plus the oxfmt format check; pnpm lint:fix fixes)
+pnpm typecheck && pnpm lint && pnpm test   # JS: Jest on native, react-native-web and React DOM (lint is oxlint plus oxfmt; pnpm lint:fix fixes)
 pnpm test:ios                               # Swift (SwiftPM, no simulator)
 pnpm test:android                           # Kotlin (needs example/android, see AGENTS.md)
 
@@ -374,9 +448,9 @@ Bounce search map: tap a pin to focus it, tap again to open the store, go back. 
 `pnpm example start` starts Metro for an installed build. The library has native code, so iOS and
 Android need a development build, and Expo Go can't run it.
 
-The [`bench/`](bench/) app is separate and also links react-native-maps for the comparison. After a
-new benchmark run, update the tables in `docs/DESIGN.md` and the numbers in
-`docs/assets/bench-chart.mjs`, then run it to redraw the chart.
+The [`bench/`](bench/) app also links react-native-maps for the comparison. After a new run, update
+the tables here and in `docs/DESIGN.md`, and the numbers in `docs/assets/bench-chart.mjs`, then run
+it to redraw the chart.
 
 CI ([`ci.yml`](.github/workflows/ci.yml)) runs the unit tests on every push and, when the
 repository has the Maps key secrets, the web, iOS and Android E2E suites and the memory test.

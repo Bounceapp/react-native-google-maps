@@ -1,33 +1,22 @@
+'use client';
+
 import { requireNativeView } from 'expo';
-import {
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Ref,
-} from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { LayoutChangeEvent, NativeSyntheticEvent, ViewProps } from 'react-native';
 
 import type {
   Bounds,
   Camera,
-  CameraEvent,
   CircleData,
   EdgeInsets,
-  GoogleMapProps,
-  GoogleMapRef,
-  MapPressEvent,
   MarkerData,
-  MarkerPressEvent,
   PolygonData,
   PolylineData,
-} from '../types';
-import { Differ, isEmptyDiff } from './lib/diff';
-import { fitBounds, toInsets } from './lib/fitBounds';
-import { warnIfUnknownMapType } from './lib/mapType';
-import { Ready } from './lib/ready';
+} from '../../types';
+import { Differ, isEmptyDiff } from './helpers/diff';
+import { fitBounds, toInsets } from './helpers/fitBounds';
+import { warnIfUnknownMapType } from './helpers/mapType';
+import { Ready } from './helpers/ready';
 import {
   toWireCircle,
   toWireMarker,
@@ -38,7 +27,14 @@ import {
   type WireMarker,
   type WirePolygon,
   type WirePolyline,
-} from './lib/wire';
+} from './helpers/wire';
+import type {
+  CameraEvent,
+  GoogleMapProps,
+  GoogleMapRef,
+  MapPressEvent,
+  MarkerPressEvent,
+} from './types';
 
 type NativeEvent<T> = (event: NativeSyntheticEvent<T>) => void;
 
@@ -110,6 +106,8 @@ export function GoogleMap({
   zoomControlsPosition: _zoomControlsPosition,
   apiKey: _apiKey,
   language: _language,
+  className: _className,
+  dataSet: _dataSet,
   ...props
 }: GoogleMapProps & { ref?: Ref<GoogleMapRef> }) {
   const nativeRef = useRef<NativeMethods>(null);
@@ -221,7 +219,7 @@ export function GoogleMap({
 
   useEffect(() => warnIfUnknownMapType(props.mapType), [props.mapType]);
 
-  const mapStyleJson = useMemo(() => (mapStyle ? JSON.stringify(mapStyle) : undefined), [mapStyle]);
+  const mapStyleJson = mapStyle ? JSON.stringify(mapStyle) : undefined;
 
   return (
     <NativeGoogleMap

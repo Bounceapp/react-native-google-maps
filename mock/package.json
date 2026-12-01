@@ -1,0 +1,4 @@
+{
+  "main": "../build/mock/mock.js",
+  "types": "../build/mock/mock.d.ts"
+}

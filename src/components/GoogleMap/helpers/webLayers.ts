@@ -1,4 +1,5 @@
-import type { CollisionBehavior, PolylineData } from '../../types';
+/// <reference types="google.maps" />
+import type { CollisionBehavior, PolylineData } from '../../../types';
 import { isDeepEqual } from './diff';
 import { iconViewElement } from './webMarkerView';
 import type { WireCircle, WireMarker, WirePolygon } from './wire';
@@ -51,7 +52,7 @@ export class WebMarkerLayer {
   /** Removes every marker at once, fading ones included (the map is going). */
   clear() {
     this.hovered = null;
-    for (const id of [...this.fading.keys()]) this.stopFade(id)!.marker.map = null;
+    for (const id of this.fading.keys()) this.stopFade(id)!.marker.map = null;
     for (const { marker } of this.markers.values()) marker.map = null;
     this.markers.clear();
   }
@@ -122,12 +123,9 @@ export class WebMarkerLayer {
         this.appearing.get(content)?.cancel();
       }
       if (!previous) {
-        const appear =
-          data.appearAnimation === 'pop'
-            ? pop(content, transform, data)
-            : data.appearAnimation === 'fade'
-              ? fadeIn(content, data)
-              : undefined;
+        let appear: Animation | undefined;
+        if (data.appearAnimation === 'pop') appear = pop(content, transform, data);
+        else if (data.appearAnimation === 'fade') appear = fadeIn(content, data);
         if (appear) this.appearing.set(content, appear);
       }
     }

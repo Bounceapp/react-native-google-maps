@@ -1,8 +1,9 @@
 import { act, render } from '@testing-library/react-native';
 import { createRef, StrictMode } from 'react';
 
-import { GoogleMap } from '../components/GoogleMap';
-import type { GoogleMapRef, MarkerData } from '../types';
+import { GoogleMap } from '../components/GoogleMap/GoogleMap';
+import type { GoogleMapRef } from '../components/GoogleMap/types';
+import type { MarkerData } from '../types';
 
 // A stand-in for the native view: records the calls JS makes and lets tests fire native events.
 const mockNative = {
@@ -49,6 +50,15 @@ async function fire(name: string, nativeEvent: unknown = {}) {
 beforeEach(() => jest.clearAllMocks());
 
 describe('GoogleMap (native)', () => {
+  it('sends neither className nor dataSet to the native view', async () => {
+    await render(
+      <GoogleMap initialCamera={CAMERA} className="map" dataSet={{ fooBar: 'baz' }} testID="m" />
+    );
+    expect(mockNative.props.testID).toBe('m');
+    expect(mockNative.props).not.toHaveProperty('className');
+    expect(mockNative.props).not.toHaveProperty('dataSet');
+  });
+
   it('sends nothing until the native map reports ready', async () => {
     await render(<GoogleMap initialCamera={CAMERA} markers={[marker('a')]} />);
     expect(mockNative.applyMarkers).not.toHaveBeenCalled();
@@ -260,6 +270,7 @@ describe('GoogleMap (native)', () => {
       const { unmount } = await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);
       const handle = ref.current!;
       // Attach the handler first, as a consumer's `await` would be.
+      // oxlint-disable-next-line jest/valid-expect -- awaited after the unmount
       const pending = expect(handle.getCamera()).rejects.toThrow('unmounted');
       await unmount();
       await pending;

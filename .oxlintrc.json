@@ -2,22 +2,21 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": [
     "typescript",
+    "unicorn",
+    "oxc",
     "import",
     "react",
-    "node"
+    "node",
+    "promise"
   ],
   "jsPlugins": [
     {
       "name": "react-hooks-js",
       "specifier": "eslint-plugin-react-hooks"
-    },
-    {
-      "name": "react-js",
-      "specifier": "eslint-plugin-react"
     }
   ],
   "categories": {
-    "correctness": "off"
+    "correctness": "error"
   },
   "ignorePatterns": [
     "build"
@@ -142,6 +141,7 @@
     ],
     "no-new": "warn",
     "no-new-func": "warn",
+    "no-nested-ternary": "error",
     "no-object-constructor": "warn",
     "no-new-native-nonconstructor": "error",
     "no-obj-calls": "warn",
@@ -322,19 +322,8 @@
       "warn",
       "syntax"
     ],
-    "react-js/jsx-no-bind": [
-      "warn",
-      {
-        "allowArrowFunctions": true,
-        "allowFunctions": true,
-        "allowBind": false,
-        "ignoreRefs": false,
-        "ignoreDOMComponents": false
-      }
-    ],
     "react/jsx-no-duplicate-props": "error",
     "react/jsx-no-undef": "error",
-    "react-js/no-access-state-in-setstate": "warn",
     "react/no-did-mount-set-state": "warn",
     "react/no-did-update-set-state": "warn",
     "react/no-direct-mutation-state": "warn",
@@ -344,21 +333,31 @@
     "react/no-will-update-set-state": "warn",
     "react/require-render-return": "warn",
     "react/self-closing-comp": "warn",
-    "react-hooks-js/rules-of-hooks": "error",
-    "react-hooks-js/exhaustive-deps": "error",
-    "react-hooks-js/static-components": "error",
-    "react-hooks-js/use-memo": "error",
-    "react-hooks-js/preserve-manual-memoization": "error",
-    "react-hooks-js/incompatible-library": "warn",
-    "react-hooks-js/immutability": "error",
-    "react-hooks-js/globals": "error",
-    "react-hooks-js/refs": "error",
-    "react-hooks-js/set-state-in-effect": "error",
-    "react-hooks-js/error-boundaries": "error",
-    "react-hooks-js/purity": "error",
-    "react-hooks-js/set-state-in-render": "error",
-    "react-hooks-js/unsupported-syntax": "warn",
-    "react-hooks-js/config": "error",
-    "react-hooks-js/gating": "error"
-  }
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/static-components": "error",
+    "react/use-memo": "error",
+    "react/void-use-memo": "error",
+    "react/preserve-manual-memoization": "error",
+    "react/incompatible-library": "warn",
+    "react/immutability": "error",
+    "react/globals": "error",
+    "react/refs": "error",
+    "react/set-state-in-effect": "error",
+    "react/error-boundaries": "error",
+    "react/purity": "error",
+    "react/set-state-in-render": "error",
+    "react/unsupported-syntax": "warn",
+    "react-hooks-js/todo": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/__tests__/**"
+      ],
+      "plugins": [
+        "jest"
+      ]
+    }
+  ]
 }

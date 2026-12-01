@@ -1,4 +1,5 @@
-import type { MapType } from '../../types';
+import type { MapType } from '../../../types';
+import { isDev } from './dev';
 
 const MAP_TYPES: readonly string[] = [
   'normal',
@@ -13,7 +14,7 @@ const MAP_TYPES: readonly string[] = [
  * development, where it gets seen.
  */
 export function warnIfUnknownMapType(mapType: string | undefined) {
-  if (__DEV__ && mapType != null && !MAP_TYPES.includes(mapType)) {
+  if (isDev() && mapType != null && !MAP_TYPES.includes(mapType)) {
     console.warn(
       `react-native-google-maps: unknown mapType ${JSON.stringify(mapType)}; use one of ${MAP_TYPES.join(', ')}.`
     );

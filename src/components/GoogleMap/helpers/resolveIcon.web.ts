@@ -2,6 +2,7 @@ import type { ImageSourcePropType } from 'react-native';
 // @ts-expect-error untyped internal module; the registry Metro uses for require()d images on web
 import { getAssetByID } from 'react-native-web/dist/modules/AssetRegistry';
 
+import { resolveUriIcon } from './resolveUriIcon';
 import type { WireIcon } from './wire';
 
 type RegisteredAsset = {
@@ -13,6 +14,7 @@ type RegisteredAsset = {
   scales: number[];
 };
 
+/** react-native-web: `require()`d assets come from the registry Metro fills, the rest as on React DOM. */
 export function resolveIcon(
   source: ImageSourcePropType | undefined,
   size: { width: number; height: number } | undefined
@@ -32,16 +34,7 @@ export function resolveIcon(
     };
   }
 
-  const first = Array.isArray(source) ? source[0] : source;
-  const uri = typeof first === 'string' ? first : first?.uri;
-  if (!uri) return null;
-  const intrinsic = typeof first === 'object' ? first : undefined;
-  return {
-    uri,
-    width: size?.width ?? intrinsic?.width ?? 0,
-    height: size?.height ?? intrinsic?.height ?? 0,
-    scale: intrinsic?.scale ?? 1,
-  };
+  return resolveUriIcon(source, size);
 }
 
 function pickScale(scales: number[]): number {

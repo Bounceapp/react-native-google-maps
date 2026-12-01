@@ -306,6 +306,7 @@ export function toWireCircle(circle: CircleData): WireCircle {
 }
 
 function flatten(coordinates: LatLng[]): number[] {
+  // oxlint-disable-next-line unicorn/no-new-array -- preallocates the length
   const flat = new Array<number>(coordinates.length * 2);
   coordinates.forEach((c, i) => {
     flat[i * 2] = c.latitude;

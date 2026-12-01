@@ -260,6 +260,7 @@ describe('GoogleMap (native)', () => {
       const { unmount } = await render(<GoogleMap ref={ref} initialCamera={CAMERA} />);
       const handle = ref.current!;
       // Attach the handler first, as a consumer's `await` would be.
+      // oxlint-disable-next-line jest/valid-expect -- awaited after the unmount
       const pending = expect(handle.getCamera()).rejects.toThrow('unmounted');
       await unmount();
       await pending;

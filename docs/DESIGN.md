@@ -87,6 +87,16 @@ The diff is sent with an imperative `applyMarkers(diff)` call. A prop is state, 
 it would have to carry the whole array (what we're avoiding) or a diff that native must not
 re-apply on an unrelated re-render. The cost is that JS has to wait for `onMapReady`.
 
+### Why the package ships React-Compiler output
+
+The build runs the React Compiler over tsc's output (`internal/module_scripts/react-compiler.js`),
+so `GoogleMap` reuses its JSX, callbacks and derived values while their inputs don't change, with
+no `useMemo` in the source. An
+app's own compiler can't do it for us: Expo's skips `node_modules`. The output imports
+`react/compiler-runtime`, which needs React 19, as `ref` as a prop already does. Jest compiles
+`src/` the same way, and the example and bench apps turn on Expo's compiler, which compiles `../src`
+like app code, so tests and E2E run what ships.
+
 ### Compared with other map libraries
 
 - **react-native-maps**: a native view per marker, snapshotted on Android. That is the root cause
@@ -221,6 +231,7 @@ GoogleMaps 9.4.0.
 | Layer | Tool | Covers |
 |---|---|---|
 | JS unit | Jest | diffing, normalisation, prop mapping, web adapter (mocked `google.maps`) |
+| Consumer mock | `src/mock.ts`, published as `@bounceapp/react-native-google-maps/mock` (`mock/package.json` points into `build/`, since the package has no `exports` map) | a `View` with pressable markers and a fake camera, importing nothing native and nothing from Jest, so it runs in Vitest too; written without JSX, which Vitest doesn't parse in a dependency's `.js`. `mock.test.tsx` fails when it stops exporting what `index.ts` does |
 | Android unit | JUnit (plain JVM) | marker registry, hit testing, icon sizes, lifecycle |
 | iOS unit | XCTest | marker registry, icon cache keys |
 | E2E native | Maestro on the example app | render, marker tap, camera commands, navigation push/pop |

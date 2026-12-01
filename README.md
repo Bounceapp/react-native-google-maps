@@ -279,6 +279,15 @@ import { supportsVectorMaps } from '@bounceapp/react-native-google-maps';
 const WEB_MAP_ID = supportsVectorMaps() ? VECTOR_MAP_ID : RASTER_MAP_ID;
 ```
 
+In a server render it returns `false`, and the browser's answer may differ. That's fine for
+`mapId`, which is only read when the map is created in the browser. To show the result as content,
+read it in an effect so hydration matches:
+
+```tsx
+const [vector, setVector] = useState(false);
+useEffect(() => setVector(supportsVectorMaps()), []);
+```
+
 ### Scope
 
 Out of scope until a consumer needs them: callouts and info windows, custom React views as
@@ -320,7 +329,8 @@ those today, react-native-maps is the better choice.
 | `showsUserLocation` | ✅ (needs permission) | ✅ (needs permission) | – |
 | `mapStyle` | ignored when `mapId` is set | same | same, and markers need a `mapId`, so a styled map with markers uses cloud styling |
 | `mapType` | ✅ | ✅ | ✅ (with a `mapId`, satellite and hybrid switch to raster rendering and take a moment to load) |
-| `supportsVectorMaps()` | always `true` | always `true` | `true` when the browser passes Maps JS's own vector check (WebGL 2 on a GPU not on its blocklist; raster with only WebGL 1 or a software renderer), checked once. A few rare GPUs it blocks are left out. `false` in a server render |
+| `supportsVectorMaps()` | always `true` | always `true` | `true` when the browser passes Maps JS's own vector check (WebGL 2 on a GPU not on its blocklist; raster with only WebGL 1 or a software renderer), checked once. A few rare GPUs it blocks are left out. `false` in a server render (see above for hydration) |
+| Server rendering | – | – | ✅ renders an empty container; the map loads after hydration. Give it a size in `style` so the page doesn't shift |
 | `animateCamera` during a gesture | the gesture stops it and the promise settles | the SDK animates on; the promise settles at the end | a drag stops it and the promise settles; a scroll-wheel zoom doesn't |
 | Marker `anchor` | ✅ | ✅ | needs a known icon size: `iconSize`, a `require()`d image, or `{ uri, width, height }` |
 | Markers | `Marker` | `GMSMarker` | `AdvancedMarkerElement`, needs `mapId` (the legacy `google.maps.Marker` is deprecated and not used) |
@@ -337,6 +347,43 @@ those today, react-native-maps is the better choice.
 
 Polylines, polygons and circles are not tappable on any platform: a tap on one is a map press
 (`onPress`).
+
+## Testing
+
+The map is a native view, so tests need a stand-in. `@bounceapp/react-native-google-maps/mock`
+exports the same values as the package, with a `GoogleMap` that loads nothing native. It works in
+Jest and Vitest:
+
+```ts
+// Jest (a setup file, or the top of a test)
+jest.mock('@bounceapp/react-native-google-maps', () =>
+  require('@bounceapp/react-native-google-maps/mock')
+);
+
+// Vitest
+vi.mock('@bounceapp/react-native-google-maps', () =>
+  import('@bounceapp/react-native-google-maps/mock')
+);
+```
+
+Like the rest of the package, the mock ships as ES modules. Jest must transform it: add
+`@bounceapp/react-native-google-maps` to the packages in your `transformIgnorePatterns`
+(`jest-expo` and the React Native preset leave it out). Vitest needs nothing more.
+
+The map renders a `View` with `testID="google-map"` unless you set one, and each marker a
+pressable child, found by its `accessibilityLabel` (or by `testID`, its `accessibilityLabel` or
+else its `id`). Pressing one calls `onMarkerPress({ id })`, unless it has `tappable: false`. The
+mock fires nothing by itself; fire the map's events on it:
+
+```tsx
+await render(<Screen />);
+await fireEvent(screen.getByTestId('google-map'), 'mapReady'); // calls onMapReady
+await fireEvent.press(screen.getByLabelText('Store 7')); // calls onMarkerPress({ id })
+```
+
+`ref.getCamera()` returns `initialCamera` plus what `animateCamera` merged, `getBounds()` returns
+the camera center as both corners, and `fitBounds()` changes nothing. `decodePolyline` and
+`arcCoordinates` are the real ones; `supportsVectorMaps()` returns `true`.
 
 ## Development
 

@@ -1,3 +1,5 @@
+'use client';
+
 import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { View, type LayoutChangeEvent } from 'react-native';
@@ -383,30 +385,32 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
             center: padCenter(camera.center ?? current.center, zoom, bearing, padding),
           };
       }
-      apiMove.current = true;
-      let moved = false;
-      try {
-        moved = await animateCamera(
-          instance,
-          camera,
-          options?.duration ?? 300,
-          () => map.current !== instance,
-          replaced
-        );
-      } finally {
-        // Leave the flag up until the idle event that follows this move. A move to the camera's
-        // current position fires no idle at all, so lower it at once or every later gesture
-        // would be reported as programmatic. A replaced move leaves the flag to the later one,
-        // which an idle mid-move must not lower.
-        if (!replaced()) {
-          if (moved) lowerApiMoveOnIdle(instance);
-          else {
-            lowerApiMove.current?.remove();
-            lowerApiMove.current = null;
-            apiMove.current = false;
-          }
+      // Leave the flag up until the idle event that follows this move. A move to the camera's
+      // current position fires no idle at all, so lower it at once or every later gesture would
+      // be reported as programmatic. A replaced move leaves the flag to the later one, which an
+      // idle mid-move must not lower.
+      const settle = (moved: boolean) => {
+        if (replaced()) return;
+        if (moved) lowerApiMoveOnIdle(instance);
+        else {
+          lowerApiMove.current?.remove();
+          lowerApiMove.current = null;
+          apiMove.current = false;
         }
+      };
+      const duration = options?.duration ?? 300;
+      const unmounted = () => map.current !== instance;
+      apiMove.current = true;
+      // The React Compiler can't compile a `try` without a `catch`, nor `?.`, `??` or `?:` inside
+      // one.
+      let moved: boolean;
+      try {
+        moved = await animateCamera(instance, camera, duration, unmounted, replaced);
+      } catch (error) {
+        settle(false);
+        throw error;
       }
+      settle(moved);
     };
     return {
       animateCamera: async (camera, options) => animateOn(await currentMap(), camera, options),

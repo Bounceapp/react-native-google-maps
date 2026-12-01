@@ -156,6 +156,10 @@ pnpm e2e:bench:ios --udid <udid> --lib react-native-google-maps --count 300 2000
 - **Android records need `@OptimizedRecord`.**
 - **The hooks lint forbids reading or writing refs during render.** Use `useState(() => …)` for
   instances and update "latest props" refs in a `useLayoutEffect`.
+- **Every component and hook must pass the React Compiler.** `pnpm build` (and so publishing) and
+  `pnpm test` fail otherwise; the lint doesn't catch everything. Compiler 1.0 rejects a `try`
+  without a `catch`, and `?.`, `??` or `?:` inside a `try`: compute those values before it (see
+  `animateOn` in `GoogleMap.web.tsx`).
 - **`@testing-library/react-native` 14:** `await` `render`/`rerender`, and wrap native event calls
   in `await act(async () => …)`.
 - **Jest has two projects** (`native`, `web`). Web-only tests are named `*.web.test.ts`.

@@ -20,6 +20,9 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.usebounce.googlemaps.bench"
+    },
+    "experiments": {
+      "reactCompiler": true
     }
   }
 }

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { compileBuild } = require('./react-compiler');
 const { spawnSyncWithAutoShell } = require('./util');
 const fs = require('fs');
 const path = require('path');
@@ -28,5 +29,12 @@ if (
   tscArgs.push('--watch');
 }
 
+// `--watch` never returns, so its output stays uncompiled. Publishing goes through prepare.js.
+const compile = !SUBTARGETS.includes(target) && !tscArgs.includes('--watch');
+const buildDir = path.join(process.cwd(), 'build');
+// tsc leaves files whose source is gone, and the compiler would fail on them.
+if (compile) fs.rmSync(buildDir, { recursive: true, force: true });
+
 const result = spawnSyncWithAutoShell('tsc', tscArgs, { stdio: 'inherit' });
+if (result.status === 0 && compile) compileBuild(buildDir);
 process.exit(result.status ?? 0);

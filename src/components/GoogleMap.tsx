@@ -1,13 +1,7 @@
+'use client';
+
 import { requireNativeView } from 'expo';
-import {
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Ref,
-} from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { LayoutChangeEvent, NativeSyntheticEvent, ViewProps } from 'react-native';
 
 import type {
@@ -221,7 +215,7 @@ export function GoogleMap({
 
   useEffect(() => warnIfUnknownMapType(props.mapType), [props.mapType]);
 
-  const mapStyleJson = useMemo(() => (mapStyle ? JSON.stringify(mapStyle) : undefined), [mapStyle]);
+  const mapStyleJson = mapStyle ? JSON.stringify(mapStyle) : undefined;
 
   return (
     <NativeGoogleMap

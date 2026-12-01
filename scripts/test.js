@@ -3,7 +3,7 @@ const { spawnSyncWithAutoShell } = require('./util');
 const fs = require('fs');
 const path = require('path');
 
-const SUBTARGETS = ['plugin', 'cli', 'utils', 'scripts'];
+const SUBTARGETS = ['plugin', 'cli', 'utils'];
 let args = process.argv.slice(2);
 
 // If the command is used like `pnpm test plugin`, set the --rootDir option to the `plugin` directory

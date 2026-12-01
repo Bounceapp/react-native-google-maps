@@ -22,7 +22,7 @@ const config: Config = {
       roots: ['<rootDir>/src'],
       testMatch: ['**/*.react.test.ts?(x)'],
       moduleNameMapper: {
-        '^react-native(-web)?(/.*)?$': '<rootDir>/internal/jest/no-react-native.js',
+        '^react-native(-web)?(/.*)?$': '<rootDir>/jest/throw-on-react-native-import.module-mock.js',
       },
     },
   ],

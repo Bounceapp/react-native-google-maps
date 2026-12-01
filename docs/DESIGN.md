@@ -84,7 +84,7 @@ DOM an icon is a `{ uri }` or the URL string its bundler gives for an imported i
 
 ### Why the package ships React-Compiler output
 
-The build runs the React Compiler over tsc's output (`internal/module_scripts/react-compiler.js`),
+The build runs the React Compiler over tsc's output (`scripts/react-compiler.js`),
 so the source needs no `useMemo`. An app's compiler can't do it for us: Expo's skips
 `node_modules`. The output imports `react/compiler-runtime` (React 19, which `ref` as a prop needs
 anyway). The same pass turns JSX into `react/jsx-runtime` calls, as Expo's own packages ship:
@@ -219,7 +219,7 @@ GoogleMaps 9.4.0.
 | Layer | Tool | Covers |
 |---|---|---|
 | JS unit | Jest, three projects: `native`, `web` (react-native-web) and `react` (React DOM, failing if React Native loads) | diffing, normalisation, prop mapping, web adapter (mocked `google.maps`) |
-| Consumer mock | `src/mock/`, published through `mock/package.json` (the package has no `exports` map) | web first like the map (`GoogleMap.react.tsx`, `GoogleMap.native.tsx`, shared `useGoogleMap.ts`). Nothing native or Jest-specific, so it runs in Vitest. `mock.test.tsx` and `mock.react.test.ts` fail when it drifts from `index.ts` |
+| Consumer mock | `src/mock/`, published as the `./mock` entry of `exports` | web first like the map (`GoogleMap.react.tsx`, `GoogleMap.native.tsx`, shared `useGoogleMap.ts`). Nothing native or Jest-specific, so it runs in Vitest. `mock.test.tsx` and `mock.react.test.ts` fail when it drifts from `index.ts` |
 | Android unit | JUnit (plain JVM) | marker registry, hit testing, icon sizes, lifecycle |
 | iOS unit | XCTest | marker registry, icon cache keys |
 | E2E native | Maestro on the example app | render, marker tap, camera commands, navigation push/pop |

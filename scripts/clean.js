@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const SUBTARGETS = ['plugin', 'cli', 'utils', 'scripts'];
+const SUBTARGETS = ['plugin', 'cli', 'utils'];
 const target = process.argv[2];
 
 if (target && SUBTARGETS.includes(target)) {

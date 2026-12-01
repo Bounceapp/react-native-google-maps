@@ -4,7 +4,7 @@ const { spawnSyncWithAutoShell } = require('./util');
 const fs = require('fs');
 const path = require('path');
 
-const SUBTARGETS = ['plugin', 'cli', 'utils', 'scripts'];
+const SUBTARGETS = ['plugin', 'cli', 'utils'];
 const args = process.argv.slice(2);
 const target = args[0];
 

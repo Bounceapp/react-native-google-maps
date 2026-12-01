@@ -4,7 +4,7 @@ const { spawnSyncWithAutoShell } = require('./util');
 const fs = require('fs');
 const path = require('path');
 
-const SUBTARGETS = ['plugin', 'cli', 'utils', 'scripts'];
+const SUBTARGETS = ['plugin', 'cli', 'utils'];
 
 function run(cmd, args = []) {
   const result = spawnSyncWithAutoShell(cmd, args, { stdio: 'inherit' });

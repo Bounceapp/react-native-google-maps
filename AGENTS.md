@@ -24,7 +24,7 @@ An Expo module that renders Google Maps on Android, iOS (Google's SDK, not Apple
   `Camera`…) are in `types.ts`, the map in `components/GoogleMap/` (laid out as in "Component
   pattern", its props and ref types in its `types.ts`), exported helpers in `utils/`
   (`decodePolyline`, `arcCoordinates`…), and the consumers' test mock in `mock/`
-  (published through the root `mock/package.json`; laid out web first, like a component).
+  (published as `exports["./mock"]` in `package.json`; laid out web first, like a component).
 - `app.plugin.js`: the Expo config plugin entry. `plugin/withGoogleMapsSdk.js` picks the Maps SDK
   versions.
 - `android/src/main/java/com/usebounce/googlemaps/` and `ios/`: the native views

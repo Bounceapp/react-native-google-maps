@@ -381,7 +381,9 @@ vi.mock('@bounceapp/react-native-google-maps', () =>
 ```
 
 The mock ships as ES modules, so Jest must transform it: add
-`@bounceapp/react-native-google-maps` to your `transformIgnorePatterns` exceptions.
+`@bounceapp/react-native-google-maps` to your `transformIgnorePatterns` exceptions. TypeScript finds
+its types through the package's `exports`, so `moduleResolution` must be `bundler`, `node16` or
+`nodenext` (Expo's base tsconfig uses `bundler`), not `node`.
 
 The map has the test ID `google-map` unless you set one. Each marker is a pressable child found by
 its `accessibilityLabel` (or test ID: its `accessibilityLabel`, else its `id`), and calls

@@ -4,16 +4,28 @@
   "description": "Lightweight Google Maps for React Native (iOS, Android, web)",
   "main": "build/index.js",
   "types": "build/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./build/index.d.ts",
+      "default": "./build/index.js"
+    },
+    "./mock": {
+      "types": "./build/mock/mock.d.ts",
+      "default": "./build/mock/mock.js"
+    },
+    "./app.plugin.js": "./app.plugin.js",
+    "./package.json": "./package.json"
+  },
   "scripts": {
-    "build": "node internal/module_scripts/build.js",
-    "clean": "node internal/module_scripts/clean.js",
+    "build": "node scripts/build.js",
+    "clean": "node scripts/clean.js",
     "lint": "oxlint --deny-warnings src plugin app.plugin.js && oxfmt --check src plugin app.plugin.js",
     "lint:fix": "oxlint --fix src plugin app.plugin.js && oxfmt src plugin app.plugin.js",
     "test": "jest",
     "example": "pnpm --filter react-native-google-maps-example",
-    "prepare": "lefthook install --reset-hooks-path 2>/dev/null || true; node internal/module_scripts/prepare.js",
-    "open:ios": "node internal/module_scripts/open-ios.js",
-    "open:android": "node internal/module_scripts/open-android.js",
+    "prepare": "lefthook install --reset-hooks-path 2>/dev/null || true; node scripts/prepare.js",
+    "open:ios": "node scripts/open-ios.js",
+    "open:android": "node scripts/open-android.js",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.config.json",
     "test:android": "cd example/android && ./gradlew :bounceapp-react-native-google-maps:testDebugUnitTest",
     "test:ios": "cd ios && swift test",
@@ -99,7 +111,6 @@
     "expo-module.config.json",
     "app.plugin.js",
     "plugin",
-    "mock",
     "!**/__tests__",
     "!android/build",
     "!android/src/test",

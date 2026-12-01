@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.PathInterpolator
@@ -681,14 +682,28 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
    */
   suspend fun animateCamera(camera: CameraRecord, duration: Double, padding: InsetsRecord?) {
     val map = map ?: throw MapNotReadyException()
-    var position = cameraPosition(camera, map.cameraPosition)
+    val move = ++cameraMoves
     // The map's padding prop needs the zoom clamp too, even for a move that adds no padding.
-    if (padding != null || applied.padding.orEmpty().any { it != 0 }) position = padded(position, padding, map)
-    val update = CameraUpdateFactory.newCameraPosition(position)
-    if (duration == 0.0) return map.moveCamera(update)
+    val clamp = padding != null || applied.padding.orEmpty().any { it != 0 }
+    if (duration == 0.0) {
+      val position = cameraPosition(camera, map.cameraPosition)
+      return map.moveCamera(CameraUpdateFactory.newCameraPosition(if (clamp) padded(position, padding, map) else position))
+    }
     // A child of the view's scope, so dropping the view ends the call: nothing says the SDK calls
     // onCancel when the map goes away mid-animation.
     val animation = viewScope.async {
+      // Play services 24 can report an animation started in the same frame as the probe's moves as
+      // finished before it moves, so the probe goes a frame ahead. The camera is read after it, and
+      // a move made meanwhile interrupts this one, as it would have without the wait.
+      val zoom = camera.zoom ?: map.cameraPosition.zoom.toDouble()
+      val floor = if (clamp && belowFloorBound(zoom, map)) zoomFloor(map, map.minZoomLevel.toDouble()) else null
+      if (floor != null) {
+        nextFrame()
+        if (move != cameraMoves) return@async
+      }
+      var position = cameraPosition(camera, map.cameraPosition)
+      if (clamp) position = padded(position, padding, map, floor?.toDouble())
+      val update = CameraUpdateFactory.newCameraPosition(position)
       suspendCancellableCoroutine { continuation ->
         val callback = object : GoogleMap.CancelableCallback {
           override fun onFinish() = continuation.resume(Unit)
@@ -710,18 +725,34 @@ class RNGoogleMapsView(context: Context, appContext: AppContext) : ExpoView(cont
   /**
    * [position] at the zoom the map will show, with its target shifted by [padding] (if any) at that
    * zoom. The SDK clamps a zoom about the view's centre, not the padded one, so we clamp first
-   * (docs/DESIGN.md, "Camera padding").
+   * (docs/DESIGN.md, "Camera padding"). [floor] is the view's floor if already probed.
    */
-  private fun padded(position: CameraPosition, padding: InsetsRecord?, map: GoogleMap): CameraPosition {
+  private fun padded(position: CameraPosition, padding: InsetsRecord?, map: GoogleMap, floor: Double? = null): CameraPosition {
     val min = map.minZoomLevel.toDouble()
     val max = map.maxZoomLevel.toDouble()
     var zoom = clampZoom(position.zoom.toDouble(), min..max, applied.minZoom, applied.maxZoom)
-    // Moves further in skip the probe, as no floor can reach them.
-    if (zoom < floorBound(min, width, height)) {
-      zoom = clampZoom(zoom, zoomFloor(map, min).toDouble()..max, applied.minZoom, applied.maxZoom)
+    if (belowFloorBound(zoom, map)) {
+      zoom = clampZoom(zoom, (floor ?: zoomFloor(map, min).toDouble())..max, applied.minZoom, applied.maxZoom)
     }
     val target = padding?.let { padCenter(position.target, zoom, position.bearing.toDouble(), it) } ?: position.target
     return CameraPosition(target, zoom.toFloat(), position.tilt, position.bearing)
+  }
+
+  /** Counts [animateCamera] calls, so a move held for a frame knows whether a later one started. */
+  private var cameraMoves = 0
+
+  /** Whether [zoom], once clamped, may be below the view's floor. Moves further in skip the probe. */
+  private fun belowFloorBound(zoom: Double, map: GoogleMap): Boolean {
+    val min = map.minZoomLevel.toDouble()
+    val clamped = clampZoom(zoom, min..map.maxZoomLevel.toDouble(), applied.minZoom, applied.maxZoom)
+    return clamped < floorBound(min, width, height)
+  }
+
+  /** Resumes on the next frame. */
+  private suspend fun nextFrame() = suspendCancellableCoroutine { continuation ->
+    val callback = Choreographer.FrameCallback { continuation.resume(Unit) }
+    Choreographer.getInstance().postFrameCallback(callback)
+    continuation.invokeOnCancellation { Choreographer.getInstance().removeFrameCallback(callback) }
   }
 
   /**

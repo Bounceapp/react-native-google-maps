@@ -135,7 +135,10 @@ with padding, from the move or the `padding` prop, has its zoom clamped. No API 
 so before a padded move below `floorBound` (`minZoomLevel + 3`, higher for very large views) the
 view asks for zoom 0, reads the zoom the SDK shows, and puts the camera back, in one main-thread
 task (`zoomFloor`). It can't be measured once: it follows the view's size, and reads 2 until the
-map has drawn. The probe adds no camera events. On iOS, `minZoom` is the zoom the map shows.
+map has drawn. The probe adds no camera events. An animated move starts a frame after its probe:
+Play services 24 can report an animation started in the probe's frame as finished before it moves,
+so `getCamera` read when it resolves gets the old camera. A move made during that frame interrupts
+it, as it would have without the wait. On iOS, `minZoom` is the zoom the map shows.
 `19-padded-camera.yaml` checks a padded move at both ends.
 
 On web, the same maths runs in JS (`padCenter`). Maps JS has no padding, so the component keeps

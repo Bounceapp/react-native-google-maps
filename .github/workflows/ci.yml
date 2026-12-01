@@ -210,6 +210,15 @@ jobs:
           # A phone-sized screen. The default device is 320×640, where the example's button panel
           # covers half the map and the flows' markers end up underneath it.
           profile: pixel_7
+          # The action's default options, plus a filter on the emulator's output. With the software
+          # GPU (swiftshader_indirect), every frame logs "internal_glFenceSync … invalid GLESv2
+          # context version" and "Failed to create EGL fence sync": harmless (the renderer falls back
+          # to a full wait), but some 2,700 lines that bury the rest. The action starts the emulator
+          # with `sh -c "emulator … <options> &"`, so the pipe applies to its output; grep writes to
+          # stderr, where the action looks for "invalid command-line parameter".
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim 2>&1 | grep --line-buffered -v -e glFenceSync -e fence.sync >&2'
+          # Not `auto`: the action would append `-accel off` after the pipe, as arguments to grep.
+          disable-linux-hw-accel: false
           # The google_apis image's setup app often hangs on a CI first boot, and its "isn't
           # responding" dialog then covers the app under test, so hide such dialogs, and close one
           # that is already up: the setting only stops new ones. (A run that also disabled the setup
@@ -260,6 +269,15 @@ jobs:
           # A phone-sized screen. The default device is 320×640, where the example's button panel
           # covers half the map and the flows' markers end up underneath it.
           profile: pixel_7
+          # The action's default options, plus a filter on the emulator's output. With the software
+          # GPU (swiftshader_indirect), every frame logs "internal_glFenceSync … invalid GLESv2
+          # context version" and "Failed to create EGL fence sync": harmless (the renderer falls back
+          # to a full wait), but some 2,700 lines that bury the rest. The action starts the emulator
+          # with `sh -c "emulator … <options> &"`, so the pipe applies to its output; grep writes to
+          # stderr, where the action looks for "invalid command-line parameter".
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim 2>&1 | grep --line-buffered -v -e glFenceSync -e fence.sync >&2'
+          # Not `auto`: the action would append `-accel off` after the pipe, as arguments to grep.
+          disable-linux-hw-accel: false
           # The google_apis image's setup app often hangs on a CI first boot, and its "isn't
           # responding" dialog then covers the app under test, so hide such dialogs, and close one
           # that is already up: the setting only stops new ones. (A run that also disabled the setup

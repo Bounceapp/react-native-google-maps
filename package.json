@@ -76,7 +76,19 @@
   "peerDependencies": {
     "expo": "*",
     "react": ">=19",
+    "react-dom": ">=19",
     "react-native": "*"
+  },
+  "peerDependenciesMeta": {
+    "expo": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "react-native": {
+      "optional": true
+    }
   },
   "files": [
     "build",

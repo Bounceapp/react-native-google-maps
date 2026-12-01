@@ -4,6 +4,8 @@
  * here, and any other CSS colour (a name, `hsl()`…) by the browser, through a canvas's `fillStyle`.
  */
 export function processColor(color: string): number | undefined {
+  // Typed as a string, but a PlatformColor or a number can still arrive from JavaScript or a cast.
+  if (typeof color !== 'string') return undefined;
   const value = color.trim().toLowerCase();
   if (value === 'transparent') return 0;
   return parseHex(value) ?? parseRgb(value) ?? parseInBrowser(value);

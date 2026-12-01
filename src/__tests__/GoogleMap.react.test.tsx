@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { GoogleMap } from '../components/GoogleMap/GoogleMap';
 import { dataAttributes } from '../components/GoogleMap/helpers/dataAttributes';
+import { isDev } from '../components/GoogleMap/helpers/dev';
 import { flattenStyle } from '../components/GoogleMap/helpers/flattenStyle';
 import { processColor } from '../components/GoogleMap/helpers/processColor';
 import { resolveIcon } from '../components/GoogleMap/helpers/resolveIcon';
@@ -205,6 +206,28 @@ describe('processColor (web)', () => {
   it.each(['nope', '#12', 'rgb(1, 2)', 'rgb(a, b, c)'])("can't read %s", (color) => {
     expect(processColor(color)).toBeUndefined();
   });
+
+  it.each([[0xff0000ff], [{ semantic: ['systemBlue'] }], [null]])(
+    "can't read %p, which isn't a string, and doesn't throw",
+    (color) => {
+      expect(processColor(color as any)).toBeUndefined();
+    }
+  );
+});
+
+describe('isDev (no __DEV__, as in Next.js and Vite)', () => {
+  const env = process.env.NODE_ENV;
+  afterEach(() => {
+    process.env.NODE_ENV = env;
+  });
+
+  it('follows process.env.NODE_ENV', () => {
+    expect(typeof __DEV__).toBe('undefined');
+    process.env.NODE_ENV = 'development';
+    expect(isDev()).toBe(true);
+    process.env.NODE_ENV = 'production';
+    expect(isDev()).toBe(false);
+  });
 });
 
 describe('dataAttributes', () => {
@@ -243,5 +266,16 @@ describe('resolveIcon (React DOM)', () => {
       scale: 1,
     });
     expect(resolveIcon(7, undefined)).toBeNull();
+  });
+
+  it("takes Next.js's imported image, { src, width, height }", () => {
+    const image = { src: '/_next/static/media/pin.1a2b.png', width: 40, height: 60 };
+    expect(resolveIcon(image, undefined)).toEqual({
+      uri: '/_next/static/media/pin.1a2b.png',
+      width: 40,
+      height: 60,
+      scale: 1,
+    });
+    expect(resolveIcon(image, { width: 20, height: 30 })).toMatchObject({ width: 20, height: 30 });
   });
 });

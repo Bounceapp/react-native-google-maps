@@ -351,7 +351,15 @@ above, except:
 | `className` | on the `div`; `style` applies after it, and the `div` has `contain: layout` so the map can fill it whatever `position` your classes give it | ignored (a `View` takes no `className`) |
 | `dataSet` | `data-*` attributes on the `div` (`{ fooBar: 1 }` is `data-foo-bar="1"`) | the same, through the `View` |
 | `onLayout` | not called | as on a `View` |
-| Marker `icon` | `{ uri }`, or the URL string your bundler gives for an imported image | also a `require()`d image (Metro's asset registry) |
+| Marker `icon` | `{ uri }`, the URL string your bundler gives for an imported image, or Next.js's imported image (`{ src, width, height }`) | also a `require()`d image (Metro's asset registry) |
+
+Install it with your package manager (`npm install @bounceapp/react-native-google-maps`): `expo` and
+`react-native` are optional peer dependencies, which such an app doesn't need. The type declarations
+still name a few React Native types (`StyleProp<ViewStyle>` for `style`, `ImageSourcePropType` for
+`icon`). Without `react-native` installed, those props are typed `any` with `skipLibCheck` (the
+default in Next.js and Vite projects), and the declarations fail to type-check without it. Add
+`react-native` as a dev dependency to type-check them.
+Development-only warnings are on when `process.env.NODE_ENV` isn't `production`.
 
 ## Testing
 

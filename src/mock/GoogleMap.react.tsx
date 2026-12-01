@@ -1,4 +1,4 @@
-import { createElement, useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, type Ref } from 'react';
 
 import { dataAttributes } from '../components/GoogleMap/helpers/dataAttributes';
 import { flattenStyle } from '../components/GoogleMap/helpers/flattenStyle';
@@ -19,8 +19,7 @@ import { useGoogleMap } from './useGoogleMap';
 export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<GoogleMapRef> }) {
   const { testID, className, dataSet, style, initialCamera, markers, onMarkerPress } = props;
   useGoogleMap(ref, initialCamera);
-  // A callback ref: the compiler can't tell a ref object from a value in createElement's props.
-  const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
 
   // Read by the DOM listeners, which outlive the render they were added in.
   const latest = useRef(props);
@@ -28,7 +27,9 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     latest.current = props;
   });
 
+  // The div is always rendered, so it exists by the time this runs.
   useEffect(() => {
+    const element = mapRef.current;
     if (!element) return;
     const removers = Object.entries(MAP_EVENTS).map(([type, prop]) => {
       const listener = (event: Event) => {
@@ -39,28 +40,29 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
       return () => element.removeEventListener(type, listener);
     });
     return () => removers.forEach((remove) => remove());
-  }, [element]);
+  }, []);
 
-  return createElement(
-    'div',
-    {
-      ...dataAttributes(dataSet),
-      ref: setElement,
-      className,
-      'data-testid': testID ?? 'google-map',
-      style: flattenStyle(style),
-    },
-    markers?.map((marker) => {
-      const tappable = marker.tappable !== false;
-      return createElement('button', {
-        key: marker.id,
-        type: 'button',
-        'data-testid': marker.accessibilityLabel ?? marker.id,
-        'aria-label': marker.accessibilityLabel,
-        disabled: !tappable,
-        onClick: tappable ? () => onMarkerPress?.({ id: marker.id }) : undefined,
-      });
-    })
+  return (
+    <div
+      {...dataAttributes(dataSet)}
+      ref={mapRef}
+      className={className}
+      data-testid={testID ?? 'google-map'}
+      style={flattenStyle(style)}>
+      {markers?.map((marker) => {
+        const tappable = marker.tappable !== false;
+        return (
+          <button
+            key={marker.id}
+            type="button"
+            data-testid={marker.accessibilityLabel ?? marker.id}
+            aria-label={marker.accessibilityLabel}
+            disabled={!tappable}
+            onClick={tappable ? () => onMarkerPress?.({ id: marker.id }) : undefined}
+          />
+        );
+      })}
+    </div>
   );
 }
 

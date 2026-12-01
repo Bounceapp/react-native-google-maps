@@ -1,4 +1,4 @@
-// The React DOM mock (mock/GoogleMap.react.ts), as Vitest or Jest without a React Native preset
+// The React DOM mock (mock/GoogleMap.react.tsx), as Vitest or Jest without a React Native preset
 // resolve it. The `react` Jest project fails if React Native loads.
 import { act, createElement, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -39,6 +39,13 @@ describe('React DOM mock of the package', () => {
     expect(Object.keys(mock).sort()).toEqual(Object.keys(api).sort());
     expect(mock.decodePolyline).toBe(api.decodePolyline);
     expect(mock.arcCoordinates).toBe(api.arcCoordinates);
+  });
+
+  it('says vector maps are supported without touching jsdom, which has no WebGL', () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect(mock.supportsVectorMaps()).toBe(true);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it('renders a div with a button per marker; a click calls onMarkerPress', async () => {

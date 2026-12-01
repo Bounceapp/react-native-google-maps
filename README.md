@@ -408,8 +408,9 @@ fireEvent.click(screen.getByLabelText('Store 7')); // calls onMarkerPress({ id }
 
 `ref.getCamera()` returns `initialCamera` plus what `animateCamera` merged, `getBounds()` returns
 the camera center as both corners, and `fitBounds()` changes nothing. `decodePolyline` and
-`arcCoordinates` are the real ones, and so is `supportsVectorMaps()`: `true` with React Native,
-the browser's answer on React DOM (`false` under jsdom, which has no WebGL).
+`arcCoordinates` are the real ones. `supportsVectorMaps()` always returns `true`: the real check
+creates a WebGL context, which jsdom lacks, so it would log an error and return `false`. To test a
+raster fallback, mock `supportsVectorMaps` yourself.
 
 ## Development
 

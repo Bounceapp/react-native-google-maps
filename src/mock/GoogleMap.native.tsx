@@ -1,4 +1,4 @@
-import { createElement, type Ref } from 'react';
+import type { Ref } from 'react';
 import { Pressable, View } from 'react-native';
 
 import type { GoogleMapProps, GoogleMapRef } from '../components/GoogleMap/types';
@@ -30,25 +30,22 @@ export function GoogleMap({
   // Not View props: kept on the root view so a test can fire them.
   const events = { onMapReady, onPress, onCameraMoveStart, onCameraIdle, onMarkerHover };
 
-  return createElement(
-    View,
-    {
-      testID: testID ?? 'google-map',
-      style,
-      onLayout,
-      ...events,
-    },
-    markers?.map((marker) => {
-      const tappable = marker.tappable !== false;
-      return createElement(Pressable, {
-        key: marker.id,
-        testID: marker.accessibilityLabel ?? marker.id,
-        // `aria-label` rather than `accessibilityLabel`: both React Native and react-native-web
-        // read it, and both Testing Libraries find it by label.
-        'aria-label': marker.accessibilityLabel,
-        disabled: !tappable,
-        onPress: tappable ? () => onMarkerPress?.({ id: marker.id }) : undefined,
-      });
-    })
+  return (
+    <View testID={testID ?? 'google-map'} style={style} onLayout={onLayout} {...events}>
+      {markers?.map((marker) => {
+        const tappable = marker.tappable !== false;
+        return (
+          <Pressable
+            key={marker.id}
+            testID={marker.accessibilityLabel ?? marker.id}
+            // `aria-label` rather than `accessibilityLabel`: both React Native and react-native-web
+            // read it, and both Testing Libraries find it by label.
+            aria-label={marker.accessibilityLabel}
+            disabled={!tappable}
+            onPress={tappable ? () => onMarkerPress?.({ id: marker.id }) : undefined}
+          />
+        );
+      })}
+    </View>
   );
 }

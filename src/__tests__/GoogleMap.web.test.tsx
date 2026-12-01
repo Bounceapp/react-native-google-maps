@@ -1,8 +1,8 @@
 import { act, createRef } from 'react';
 import { create } from 'react-test-renderer';
 
-import { GoogleMap } from '../components/GoogleMap.web';
-import type { GoogleMapProps, GoogleMapRef } from '../types';
+import { GoogleMap } from '../components/GoogleMap/GoogleMap.web';
+import type { GoogleMapProps, GoogleMapRef } from '../components/GoogleMap/types';
 
 // The loader hands back whatever `google.maps.Map` is at call time, so each test installs a fake.
 jest.mock('@googlemaps/js-api-loader', () => ({
@@ -226,6 +226,17 @@ async function mount(
 }
 
 describe('GoogleMap (web)', () => {
+  it('renders dataSet as data-* attributes on the View', async () => {
+    const { renderer } = await mount({ dataSet: { fooBar: 'baz', count: 2 }, className: 'map' });
+    const [view] = renderer.root.findAll((node) => node.props['data-foo-bar'] !== undefined);
+    expect(view!.props).toMatchObject({ 'data-foo-bar': 'baz', 'data-count': 2 });
+    // react-native-web's View takes no className: only its own atomic classes are on the div.
+    const classes = renderer.root
+      .findAll((node) => typeof node.type === 'string')
+      .flatMap((node) => String(node.props.className ?? '').split(' '));
+    expect(classes).not.toContain('map');
+  });
+
   it('reports ready after the first idle', async () => {
     const { onMapReady } = await mount();
     expect(onMapReady).toHaveBeenCalledTimes(1);
@@ -601,6 +612,40 @@ describe('GoogleMap (web)', () => {
     delete (globalThis as any).ResizeObserver;
     const { onMapReady } = await mount();
     expect(onMapReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs where __DEV__ is not defined, as outside Expo (Next.js…)', async () => {
+    // Loads the API, so the next map's apiKey is a second one.
+    await (await mount()).unmount();
+    FakeMap.instances = [];
+    const polylines: object[] = [];
+    (globalThis as any).google.maps.Polyline = class {
+      constructor(readonly options: object) {
+        polylines.push(this);
+      }
+      setMap() {}
+      setOptions() {}
+    };
+    const dev = (globalThis as any).__DEV__;
+    delete (globalThis as any).__DEV__;
+    try {
+      // Each prop reaches a development-only warning: a second apiKey, an unknown mapType,
+      // markers without a mapId, a duplicate id, and a colour Maps JS can't use.
+      const coordinate = { latitude: 38.7, longitude: -9.1 };
+      const { onMapReady } = await mount({
+        apiKey: 'another key',
+        mapType: 'unknown' as any,
+        markers: [
+          { id: 'a', coordinate },
+          { id: 'a', coordinate },
+        ],
+        polylines: [{ id: 'p', coordinates: [coordinate, coordinate], strokeColor: 'nope' }],
+      });
+      expect(onMapReady).toHaveBeenCalledTimes(1);
+      expect(polylines).toHaveLength(1);
+    } finally {
+      (globalThis as any).__DEV__ = dev;
+    }
   });
 
   it('tells programmatic moves and gestures apart', async () => {

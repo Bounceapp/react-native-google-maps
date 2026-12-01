@@ -1,7 +1,7 @@
 # AGENTS.md
 
 An Expo module that renders Google Maps on Android, iOS (Google's SDK, not Apple Maps) and web
-(Maps JS API) behind one TypeScript API. The design and its reasons are in
+(Maps JS API, with or without react-native-web) behind one TypeScript API. The design and its reasons are in
 [docs/DESIGN.md](docs/DESIGN.md); setup and the script list are in the README's "Development".
 
 ## Principles
@@ -13,12 +13,18 @@ An Expo module that renders Google Maps on Android, iOS (Google's SDK, not Apple
 3. **Platform parity.** It works on Android, iOS and web, or the difference is in the README's
    platform table.
 4. **Tested.** Unit tests for the logic and an E2E flow for the behaviour, on every platform touched.
+5. **Web first.** A component's entry file is its React DOM version; React Native and
+   react-native-web are variants Metro picks by file extension. What `index.ts` gives a bundler
+   without React Native (Next.js, Vite…) imports nothing from `react-native` or `react-native-web`
+   but types. See "Component pattern".
 
 ## Layout
 
-- `src/`: public API in `types.ts`, the map in `components/` (`GoogleMap.tsx` native,
-  `GoogleMap.web.tsx`, and its private logic in `components/lib/`), exported helpers in `utils/`
-  (`decodePolyline`, `arcCoordinates`…).
+- `src/`: the public API is listed in `index.ts`. Data types shared across the API (`MarkerData`,
+  `Camera`…) are in `types.ts`, the map in `components/GoogleMap/` (laid out as in "Component
+  pattern", its props and ref types in its `types.ts`), exported helpers in `utils/`
+  (`decodePolyline`, `arcCoordinates`…), and the consumers' test mock in `mock/`
+  (published through the root `mock/package.json`; laid out web first, like a component).
 - `app.plugin.js`: the Expo config plugin entry. `plugin/withGoogleMapsSdk.js` picks the Maps SDK
   versions.
 - `android/src/main/java/com/usebounce/googlemaps/` and `ios/`: the native views
@@ -29,10 +35,58 @@ An Expo module that renders Google Maps on Android, iOS (Google's SDK, not Apple
 - Never edit `build/`, `example/ios` or `example/android` (generated: change
   `app.json`/`app.config.ts` and re-prebuild).
 
-**Wire format:** a new marker or shape field goes in `src/types.ts`, `src/components/lib/wire.ts`
-(the only place for its default), `Records.kt`, `Records.swift`, the create/update code of both
+**Wire format:** a new marker or shape field goes in `src/types.ts`,
+`src/components/GoogleMap/helpers/wire.ts` (the only place for its default), `Records.kt`, `Records.swift`, the create/update code of both
 native views, `webLayers.ts`, and tests. Fields with no default are `@Required` / `.required`.
 `records.test.ts` fails on drift.
+
+## Component pattern
+
+Every component in `src/components/` follows this layout. There is one today, `GoogleMap`.
+
+| File | Used by |
+|---|---|
+| `<Name>.tsx` | The entry point: re-exports `<Name>.react`. TypeScript and bundlers without React Native read it |
+| `<Name>.react.tsx` | React DOM (Next.js, Vite…): no React Native at runtime |
+| `<Name>.native.tsx` | iOS and Android (Metro) |
+| `<Name>.web.tsx` | react-native-web (Metro on web). Re-exports `<Name>.react` when it adds nothing |
+
+```
+src/components/<Name>/
+├── <Name>.tsx, <Name>.react.tsx, <Name>.native.tsx, <Name>.web.tsx
+├── types.ts           # <Name>Props and the component's other public types
+├── config.ts          # defaultProps, and constants the variants share
+├── use<Name>.ts       # logic the variants share
+├── helpers/           # pure modules; a single helpers.ts while one file is enough
+├── contexts/          # optional: one <ContextName>.tsx per context
+└── subcomponents/     # every other component: <SubName>.tsx, or <SubName>/ once it has 2+ files
+```
+
+- **Every variant exports the same names with the same types** (TypeScript only reads
+  `<Name>.tsx`). Without platform-specific behaviour, ship a single `<Name>.tsx`.
+- **React DOM imports nothing from React Native but types**, nor does anything it imports. A
+  helper that needs React Native is split web first: `processColor.ts` (web) and
+  `processColor.native.ts` (`resolveIcon` also has a `.web.ts` for react-native-web's asset
+  registry). The `react` Jest project makes such an import throw.
+- **One component per platform file.** Other JSX-returning functions are subcomponents named
+  `<Parent><SubName>` (`GoogleMapMarker`, not `Marker`), props `<Parent><SubName>Props` in their own
+  `types.ts`, following these same rules. Exported from `index.ts` only with a public API of their own.
+- **Share logic instead of copying it.** `helpers/` holds pure code (no hooks, no JSX);
+  `use<Name>.ts` the state and effects the variants share, so each variant only renders. A hook
+  that must differ per platform splits into `.native.ts` / `.react.ts` with one signature. Logic
+  one variant needs stays in it (`GoogleMap.native.tsx` shares helpers, not a hook).
+- **Contexts:** `contexts/<ContextName>.tsx` holds the context, its provider and its hooks. Never
+  a `context.ts`, a `<Name>Provider.tsx`, or a provider under `subcomponents/`.
+- **Types:** props are `<Name>Props` in `types.ts`; types several modules use go in `src/types.ts`.
+  XOR unions for props that exclude each other.
+- **Defaults:** `config.ts` exports `defaultProps` with every JS default. Read one as
+  `prop ?? defaultProps.prop`: never `= value` in a destructuring, nor `{ ...defaultProps, ...props }`
+  (an explicit `undefined` beats a spread default). Native defaults live in Kotlin and Swift,
+  marker and shape field defaults in `helpers/wire.ts`.
+- **Styling:** inline `style` objects in `.react.tsx` (no CSS-in-JS, no Tailwind), a
+  `StyleSheet.create({})` at the bottom of `.native.tsx` and `.web.tsx`.
+- **Tests:** `*.test.ts(x)` run on native, `*.web.test.ts(x)` on react-native-web,
+  `*.react.test.ts(x)` on React DOM.
 
 ## Commands
 
@@ -135,7 +189,7 @@ pnpm e2e:bench:ios --udid <udid> --lib react-native-google-maps --count 300 2000
 - **No `export *` in `src/`.** Name every export (`export type { … } from './types'`) so the public
   API is listed in `index.ts`. oxlint has no rule for it.
 - **Don't call native view functions before `onMapReady`** (`ERR_VIEW_NOT_FOUND` on Android).
-  `GoogleMap.tsx` holds diffs and ref commands until then.
+  `GoogleMap.native.tsx` holds diffs and ref commands until then.
 - **Android: never call `MapView.onCreate` twice** (the CVR-13531 leak). All lifecycle changes go
   through `MapLifecycle`.
 - **Android: `destroy()` must keep posting `onPause`/`onStop`/`onDestroy`.** Called straight from
@@ -151,6 +205,9 @@ pnpm e2e:bench:ios --udid <udid> --lib react-native-google-maps --count 300 2000
   anchor is nearest the finger, then the higher zIndex. `02-marker-press.yaml` fails without it,
   `11-nearest-marker.yaml` checks the nearest-anchor rule, and synthetic overlaps don't show the
   SDK bug.
+- **A file that uses the `google` namespace starts with `/// <reference types="google.maps" />`.**
+  `index.ts` resolves to the web map, so the example and bench apps type-check those files, and
+  their tsconfigs don't load the Maps JS types.
 - **Web: Maps JS swallows a second click within about 300 ms.** Tests wait 400 ms between taps on
   the same marker.
 - **Android records need `@OptimizedRecord`.**
@@ -159,10 +216,9 @@ pnpm e2e:bench:ios --udid <udid> --lib react-native-google-maps --count 300 2000
 - **Every component and hook must pass the React Compiler.** `pnpm build` (and so publishing) and
   `pnpm test` fail otherwise; the lint doesn't catch everything. Compiler 1.0 rejects a `try`
   without a `catch`, and `?.`, `??` or `?:` inside a `try`: compute those values before it (see
-  `animateOn` in `GoogleMap.web.tsx`).
+  `animateOn` in `useGoogleMap.ts`).
 - **`@testing-library/react-native` 14:** `await` `render`/`rerender`, and wrap native event calls
   in `await act(async () => …)`.
-- **Jest has two projects** (`native`, `web`). Web-only tests are named `*.web.test.ts`.
 - **Swift unit tests only cover SDK-free files** (no UIKit or GoogleMaps import), listed in
   `ios/Package.swift`.
 - **The iOS pod compiles in Swift 6 mode.** In `AsyncFunction` closures, call the view inside
@@ -188,5 +244,5 @@ pnpm e2e:bench:ios --udid <udid> --lib react-native-google-maps --count 300 2000
 - `pnpm typecheck && pnpm lint && pnpm test` pass, plus the Kotlin and Swift tests if you touched
   native code.
 - Run the E2E suites for the platforms you touched, and say which ones you couldn't run.
-- Update the doc comments in `src/types.ts`, the README's platform table and `docs/DESIGN.md` if
-  behaviour or design changed.
+- Update the doc comments in `src/types.ts` and `src/components/GoogleMap/types.ts`, the README's
+  platform table and `docs/DESIGN.md` if behaviour or design changed.

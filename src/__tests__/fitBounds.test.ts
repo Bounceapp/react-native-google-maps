@@ -5,7 +5,7 @@ import {
   unpadCenter,
   worldX,
   worldY,
-} from '../components/lib/fitBounds';
+} from '../components/GoogleMap/helpers/fitBounds';
 
 const LISBON = [
   { latitude: 38.7369, longitude: -9.1427 }, // Saldanha

@@ -1,4 +1,4 @@
 {
-  "main": "../build/mock.js",
-  "types": "../build/mock.d.ts"
+  "main": "../build/mock/mock.js",
+  "types": "../build/mock/mock.d.ts"
 }

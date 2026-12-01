@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { createRef } from 'react';
 
+import type { GoogleMapRef } from '../components/GoogleMap/types';
 import * as api from '../index';
-import { GoogleMap } from '../mock';
-import * as mock from '../mock';
-import type { GoogleMapRef } from '../types';
+import { GoogleMap } from '../mock/mock';
+import * as mock from '../mock/mock';
 
 const CAMERA = { center: { latitude: 38.72, longitude: -9.14 }, zoom: 12 };
 
@@ -24,7 +24,7 @@ describe('mock of the package', () => {
         throw new Error('the mock must not load the native view');
       });
       try {
-        expect(() => require('../mock')).not.toThrow();
+        expect(() => require('../mock/mock')).not.toThrow();
       } finally {
         jest.dontMock('expo');
       }

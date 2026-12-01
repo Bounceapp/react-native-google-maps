@@ -1,4 +1,5 @@
-import type { CollisionBehavior, PolylineData } from '../../types';
+/// <reference types="google.maps" />
+import type { CollisionBehavior, PolylineData } from '../../../types';
 import { isDeepEqual } from './diff';
 import { iconViewElement } from './webMarkerView';
 import type { WireCircle, WireMarker, WirePolygon } from './wire';

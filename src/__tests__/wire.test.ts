@@ -4,7 +4,7 @@ import {
   toWirePolygon,
   toWirePolyline,
   toWireViewNodes,
-} from '../components/lib/wire';
+} from '../components/GoogleMap/helpers/wire';
 import type { MarkerViewNode } from '../types';
 
 jest.mock('react-native', () => ({

@@ -1,42 +1,40 @@
+/// <reference types="google.maps" />
 'use client';
 
-import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import { View, type LayoutChangeEvent } from 'react-native';
 
-import type {
-  AnimateCameraOptions,
-  Bounds,
-  Camera,
-  CameraEvent,
-  CircleData,
-  EdgeInsets,
-  GoogleMapProps,
-  GoogleMapRef,
-  MapType,
-  MarkerData,
-  PolygonData,
-  PolylineData,
-} from '../types';
-import { Differ } from './lib/diff';
+import type { Camera, CircleData, MarkerData, PolygonData, PolylineData } from '../../types';
+import { isDev } from './helpers/dev';
+import { Differ } from './helpers/diff';
 import {
+  addInsets,
   clampWebZoom,
   fitBounds,
   isZeroInsets,
   padCenter,
-  addInsets,
   toInsets,
-  unpadCenter,
-} from './lib/fitBounds';
-import { warnIfUnknownMapType } from './lib/mapType';
-import { Ready, unmountedError } from './lib/ready';
+} from './helpers/fitBounds';
+import { warnIfUnknownMapType } from './helpers/mapType';
+import { Ready } from './helpers/ready';
+import {
+  animateCamera,
+  cameraEvent,
+  coversArea,
+  fromGoogle,
+  hasSize,
+  readBounds,
+  readCamera,
+  shownBearing,
+  toGoogle,
+} from './helpers/webCamera';
 import {
   circleOptions,
   polygonOptions,
   polylineOptions,
   WebMarkerLayer,
   WebShapeLayer,
-} from './lib/webLayers';
+} from './helpers/webLayers';
+import { dynamicOptions, loadMapsApi } from './helpers/webMap';
 import {
   toWireCircle,
   toWireMarker,
@@ -44,26 +42,19 @@ import {
   type WireCircle,
   type WireMarker,
   type WirePolygon,
-} from './lib/wire';
+} from './helpers/wire';
+import type { AnimateCameraOptions, GoogleMapProps, GoogleMapRef } from './types';
 
-let configuredKey: string | undefined;
 let warnedNoMapId = false;
 
-function load(apiKey: string | undefined, language: string | undefined) {
-  if (configuredKey === undefined) {
-    // The Maps JS API can only be configured once per page.
-    configuredKey = apiKey ?? '';
-    setOptions({ key: apiKey, v: 'weekly', language });
-  } else if (__DEV__ && apiKey && apiKey !== configuredKey) {
-    console.warn(
-      'react-native-google-maps: the Maps JS API is already loaded with another apiKey; ignoring the new one.'
-    );
-  }
-  return Promise.all([importLibrary('maps'), importLibrary('marker'), importLibrary('core')]);
-}
-
-export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<GoogleMapRef> }) {
-  const { style, testID, markers, polylines, polygons, circles, onLayout } = props;
+/**
+ * The web map, for `GoogleMap.react.tsx` and `GoogleMap.web.tsx`: loads Maps JS, creates the map
+ * in `container` once it is mounted, keeps markers and shapes in sync and answers the ref. The
+ * component only renders the element around `container`. `onSize` takes a size the component's
+ * layout reported (RN-web's `onLayout`), for when the element itself reads 0×0.
+ */
+export function useGoogleMap(props: GoogleMapProps, ref: Ref<GoogleMapRef> | undefined) {
+  const { markers, polylines, polygons, circles } = props;
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
   const size = useRef({ width: 0, height: 0 });
@@ -125,7 +116,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     if (!markerLayer.current || !markerDiffer.current) return;
     // Maps JS stacks markers added to a hidden map at its centre; wait for the resize observer.
     if (!hasSize(container.current)) return;
-    if (__DEV__ && !latest.current.mapId && latest.current.markers?.length && !warnedNoMapId) {
+    if (isDev() && !latest.current.mapId && latest.current.markers?.length && !warnedNoMapId) {
       warnedNoMapId = true;
       console.warn('react-native-google-maps: markers need a mapId on web; none are drawn.');
     }
@@ -185,7 +176,7 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
           });
     resizeObserver?.observe(container.current!);
 
-    load(p.apiKey, p.language).then(([{ Map }]) => {
+    loadMapsApi(p.apiKey, p.language).then(([{ Map }]) => {
       if (cancelled || !container.current) return;
       // The initial target, like any other, goes in the middle of the view minus the padding prop.
       // The rendering type isn't known yet: only a map with a mapId can be a rotating vector map,
@@ -439,210 +430,10 @@ export function GoogleMap({ ref, ...props }: GoogleMapProps & { ref?: Ref<Google
     // oxlint-disable-next-line react-hooks-js/exhaustive-deps -- currentMap only closes over `ready` and refs; props come through `latest`.
   }, []);
 
-  return (
-    <View
-      style={style}
-      testID={testID}
-      onLayout={(e: LayoutChangeEvent) => {
-        const { width, height } = e.nativeEvent.layout;
-        if (width && height) size.current = { width, height };
-        onLayout?.(e);
-      }}>
-      <div ref={container} style={{ position: 'absolute', inset: 0 }} />
-    </View>
-  );
-}
-
-const MAP_TYPE_IDS: Record<MapType, string> = {
-  normal: 'roadmap',
-  satellite: 'satellite',
-  hybrid: 'hybrid',
-  terrain: 'terrain',
-};
-
-// Resolved lazily: google.maps doesn't exist until the API has loaded.
-const ZOOM_CONTROL_POSITIONS: Record<
-  NonNullable<GoogleMapProps['zoomControlsPosition']>,
-  google.maps.ControlPosition
-> = {
-  get topLeft() {
-    return google.maps.ControlPosition.TOP_LEFT;
-  },
-  get topRight() {
-    return google.maps.ControlPosition.TOP_RIGHT;
-  },
-  get bottomLeft() {
-    return google.maps.ControlPosition.LEFT_BOTTOM;
-  },
-  get bottomRight() {
-    return google.maps.ControlPosition.RIGHT_BOTTOM;
-  },
-};
-
-function dynamicOptions(p: GoogleMapProps): google.maps.MapOptions {
-  const gesturesOff = p.scrollEnabled === false && p.zoomEnabled === false;
-  return {
-    // JSON styles and cloud styling (mapId) are mutually exclusive in the JS API.
-    styles: p.mapId ? undefined : (p.mapStyle as google.maps.MapTypeStyle[] | undefined),
-    mapTypeId: MAP_TYPE_IDS[p.mapType ?? 'normal'],
-    minZoom: p.minZoom,
-    maxZoom: p.maxZoom,
-    gestureHandling: gesturesOff ? 'none' : (p.gestureHandling ?? 'greedy'),
-    draggable: p.scrollEnabled !== false,
-    scrollwheel: p.zoomEnabled !== false,
-    disableDoubleClickZoom: p.zoomEnabled === false,
-    zoomControl: p.zoomControlsEnabled ?? false,
-    ...(p.zoomControlsPosition && {
-      zoomControlOptions: { position: ZOOM_CONTROL_POSITIONS[p.zoomControlsPosition] },
-    }),
-    rotateControl: false,
-    // buildingsEnabled and compassEnabled have no Maps JS equivalent: raster maps have no 3D
-    // buildings, and there is no compass.
-    // Rotation and tilt only exist on vector maps, which need a mapId.
-    ...(p.mapId && {
-      headingInteractionEnabled: p.rotateEnabled !== false,
-      tiltInteractionEnabled: p.tiltEnabled !== false,
-    }),
+  const onSize = (width: number, height: number) => {
+    // A hidden screen is laid out at 0×0; keep the last real size for fits made meanwhile.
+    if (width && height) size.current = { width, height };
   };
-}
 
-/**
- * The JS API only moves the camera instantly, so animate it ourselves: interpolate centre (in
- * world coordinates), zoom, heading and tilt each frame and hand them to moveCamera. Resolves
- * with whether the camera moved at all, early if a later move has replaced it; rejects, like
- * native, if the map unmounts meanwhile.
- */
-function animateCamera(
-  map: google.maps.Map,
-  target: Partial<Camera>,
-  duration: number,
-  unmounted: () => boolean,
-  replaced: () => boolean
-): Promise<boolean> {
-  const from = readView(map);
-  const to: Required<Camera> = {
-    center: target.center ?? from.center,
-    zoom: target.zoom ?? from.zoom,
-    bearing: target.bearing ?? from.bearing,
-    tilt: target.tilt ?? from.tilt,
-  };
-  if (isSameCamera(from, to)) return Promise.resolve(false);
-
-  const apply = (c: Required<Camera>) =>
-    map.moveCamera({ center: toGoogle(c.center), zoom: c.zoom, heading: c.bearing, tilt: c.tilt });
-
-  if (duration <= 0 || typeof requestAnimationFrame === 'undefined') {
-    apply(to);
-    return Promise.resolve(true);
-  }
-  return new Promise((resolve, reject) => {
-    const start = performance.now();
-    const step = (now: number) => {
-      if (unmounted()) return reject(unmountedError());
-      // The later move has the camera now: stop without touching it.
-      if (replaced()) return resolve(true);
-      const t = Math.min(1, (now - start) / duration);
-      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-      apply({
-        center: {
-          latitude: from.center.latitude + (to.center.latitude - from.center.latitude) * e,
-          // The short way round, across the antimeridian if need be (Maps JS wraps the result).
-          longitude:
-            from.center.longitude + shortestTurn(from.center.longitude, to.center.longitude) * e,
-        },
-        zoom: from.zoom + (to.zoom - from.zoom) * e,
-        bearing: from.bearing + shortestTurn(from.bearing, to.bearing) * e,
-        tilt: from.tilt + (to.tilt - from.tilt) * e,
-      });
-      if (t < 1) requestAnimationFrame(step);
-      else resolve(true);
-    };
-    requestAnimationFrame(step);
-  });
-}
-
-function shortestTurn(from: number, to: number) {
-  return ((((to - from) % 360) + 540) % 360) - 180;
-}
-
-/**
- * Whether a move from `a` to `b` would show nothing, with the tolerances iOS's `isSameCamera`
- * uses. Maps JS ignores a move of about 1e-14° and fires no idle, and padding a target read back
- * from the map leaves about that much float noise, so an exact comparison would wait for an idle
- * that never comes.
- */
-function isSameCamera(a: Required<Camera>, b: Required<Camera>): boolean {
-  return (
-    Math.abs(a.center.latitude - b.center.latitude) < 1e-8 &&
-    Math.abs(shortestTurn(a.center.longitude, b.center.longitude)) < 1e-8 &&
-    Math.abs(a.zoom - b.zoom) < 1e-4 &&
-    Math.abs(shortestTurn(a.bearing, b.bearing)) < 1e-4 &&
-    Math.abs(a.tilt - b.tilt) < 1e-4
-  );
-}
-
-/** The camera as Maps JS has it, centred on the middle of the whole view. */
-function readView(map: google.maps.Map): Required<Camera> {
-  return {
-    center: fromGoogle(map.getCenter()!),
-    zoom: map.getZoom() ?? 0,
-    bearing: map.getHeading() ?? 0,
-    tilt: map.getTilt() ?? 0,
-  };
-}
-
-/**
- * The camera as native reports it: its target is the point in the middle of the view minus the
- * map's `padding` prop, so passing it back to `animateCamera` doesn't move the map.
- */
-function readCamera(map: google.maps.Map, padding: EdgeInsets): Required<Camera> {
-  const view = readView(map);
-  if (isZeroInsets(padding)) return view;
-  const bearing = shownBearing(map, view.bearing);
-  return { ...view, center: unpadCenter(view.center, view.zoom, bearing, padding) };
-}
-
-/** A raster map can't rotate: it ignores the heading and stays north-up. */
-function shownBearing(map: google.maps.Map, bearing: number): number {
-  return map.getRenderingType() === google.maps.RenderingType.RASTER ? 0 : bearing;
-}
-
-function readBounds(map: google.maps.Map): Bounds | undefined {
-  const bounds = map.getBounds();
-  if (!bounds) return undefined;
-  return {
-    northEast: fromGoogle(bounds.getNorthEast()),
-    southWest: fromGoogle(bounds.getSouthWest()),
-  };
-}
-
-// A hidden screen lays the map out at 0×0.
-function hasSize(el: HTMLElement | null): boolean {
-  return !!(el?.clientWidth && el.clientHeight);
-}
-
-// False for a map in a 0×0 container, whose bounds are a single point.
-function coversArea(map: google.maps.Map): boolean {
-  const bounds = readBounds(map);
-  if (!bounds) return false;
-  const { northEast: ne, southWest: sw } = bounds;
-  return ne.latitude !== sw.latitude && ne.longitude !== sw.longitude;
-}
-
-function cameraEvent(
-  map: google.maps.Map,
-  padding: EdgeInsets,
-  gesture: boolean
-): CameraEvent | undefined {
-  const bounds = readBounds(map);
-  if (!bounds || !map.getCenter()) return undefined;
-  return { camera: readCamera(map, padding), bounds, gesture };
-}
-
-function toGoogle(c: { latitude: number; longitude: number }): google.maps.LatLngLiteral {
-  return { lat: c.latitude, lng: c.longitude };
-}
-
-function fromGoogle(c: google.maps.LatLng) {
-  return { latitude: c.lat(), longitude: c.lng() };
+  return { container, onSize };
 }

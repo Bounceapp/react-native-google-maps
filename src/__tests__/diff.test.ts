@@ -1,4 +1,4 @@
-import { Differ, isEmptyDiff, isDeepEqual } from '../components/lib/diff';
+import { Differ, isEmptyDiff, isDeepEqual } from '../components/GoogleMap/helpers/diff';
 
 type Item = { id: string; value: number; nested?: { a: number[] } };
 type Wire = Item & { converted: true };

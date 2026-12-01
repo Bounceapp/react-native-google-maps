@@ -1,3 +1,4 @@
+import { isDev } from './dev';
 import type { WireDiff } from './wire';
 
 type Identified = { id: string };
@@ -27,11 +28,11 @@ export class Differ<Source extends Identified, Wire extends Identified> {
     const upserts: Wire[] = [];
 
     for (const item of items ?? []) {
-      if (__DEV__ && nextSent.has(item.id)) {
+      if (isDev() && nextSent.has(item.id)) {
         console.warn(`react-native-google-maps: duplicate id "${item.id}"; the last one wins.`);
       }
       let wire = this.converted.get(item);
-      if (__DEV__ && wire && !this.warnedInPlace && !isDeepEqual(wire, this.toWire(item))) {
+      if (isDev() && wire && !this.warnedInPlace && !isDeepEqual(wire, this.toWire(item))) {
         this.warnedInPlace = true;
         console.warn(
           `react-native-google-maps: item "${item.id}" was changed in place, so the change is not sent. Pass a new object instead.`

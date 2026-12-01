@@ -5,8 +5,8 @@ import {
   cssColor,
   polygonOptions,
   polylineOptions,
-} from '../components/lib/webLayers';
-import { toWireViewNodes, type WireMarker } from '../components/lib/wire';
+} from '../components/GoogleMap/helpers/webLayers';
+import { toWireViewNodes, type WireMarker } from '../components/GoogleMap/helpers/wire';
 
 // Minimal fakes of the Maps JS API objects the layers touch.
 class FakeAdvancedMarker extends EventTarget {

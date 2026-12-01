@@ -1,29 +1,31 @@
 // components
-export { GoogleMap } from './components/GoogleMap';
+export { GoogleMap } from './components/GoogleMap/GoogleMap';
 
 // types
 export type {
-  Anchor,
   AnimateCameraOptions,
-  Bounds,
-  Camera,
   CameraEvent,
-  CircleData,
-  CollisionBehavior,
-  EdgeInsets,
   FitBoundsOptions,
   GoogleMapProps,
   GoogleMapRef,
-  LatLng,
   MapPressEvent,
+  MarkerHoverEvent,
+  MarkerPressEvent,
+} from './components/GoogleMap/types';
+export type {
+  Anchor,
+  Bounds,
+  Camera,
+  CircleData,
+  CollisionBehavior,
+  EdgeInsets,
+  LatLng,
   MapStyleElement,
   MapType,
   MarkerAppearAnimation,
   MarkerData,
   MarkerDisappearAnimation,
-  MarkerHoverEvent,
   MarkerImageStyle,
-  MarkerPressEvent,
   MarkerTextStyle,
   MarkerViewNode,
   MarkerViewStyle,

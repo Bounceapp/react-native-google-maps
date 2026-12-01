@@ -217,13 +217,18 @@ jobs:
           # A Maestro tap is touch down, 100 ms, touch up. When the emulator stalls in between, the
           # touch is held past Android's 400 ms long-press timeout and the map reports no press at
           # all, so the timeout is raised. The logcat is kept for failures.
+          # On a fresh emulator, Maestro's connection to its driver can drop just after installing it
+          # ("UNAVAILABLE: Network closed"), failing whichever flow runs first. So a warm-up run, whose
+          # result doesn't count, installs the driver and opens the map once; the suite reuses that
+          # driver.
           script: |
             adb shell settings put global hide_error_dialogs 1
             adb shell settings put secure long_press_timeout 1500
             adb logcat -c && (adb logcat -v time > logcat.txt &)
             adb install app-release.apk
             adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
-            cd example/e2e && maestro test -e APP_ID=com.usebounce.googlemaps.example flows/
+            cd example/e2e && (maestro test -e APP_ID=com.usebounce.googlemaps.example subflows/open-map.yaml || true)
+            cd example/e2e && maestro test --no-reinstall-driver -e APP_ID=com.usebounce.googlemaps.example flows/
       # Maestro names each run's folders after the flows, whose colons upload-artifact refuses.
       - run: tar -czf maestro-tests.tgz -C ~/.maestro tests || true
         if: failure()

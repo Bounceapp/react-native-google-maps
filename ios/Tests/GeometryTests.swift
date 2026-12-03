@@ -138,4 +138,31 @@ final class GeometryTests: XCTestCase {
     XCTAssertEqual(target.latitude, 0, accuracy: 1e-4)
     XCTAssertEqual(target.longitude, -91, accuracy: 1e-4)
   }
+
+  func testDashLengthsFollowTheZoomOnAShortLine() {
+    // 8 + 8 pt at 2 m/pt is a 32 m cycle: 31 of them on 1 km.
+    XCTAssertEqual(dashLengths([8, 8], metresPerPoint: 2, pathLength: 1_000), [16, 16])
+  }
+
+  func testDashLengthsStretchToCapTheSpansOnALongLine() {
+    // 1.6 m cycles would be 1,000,000 spans on 800 km; 10,000 spans of 80 m instead.
+    XCTAssertEqual(dashLengths([8, 8], metresPerPoint: 0.1, pathLength: 800_000), [80, 80])
+  }
+
+  func testTheCapCountsEveryEntryOfTheLongerPatterns() {
+    // 4 spans per 10 m cycle: 1,000 cycles on 10 km is 4,000 spans, under the cap.
+    XCTAssertEqual(dashLengths([4, 1, 4, 1], metresPerPoint: 1, pathLength: 10_000), [4, 1, 4, 1])
+    // 40 spans per 100 m cycle: 1,000 cycles on 100 km is 40,000 spans, 4 times the cap.
+    let long = dashLengths(Array(repeating: 5, count: 40), metresPerPoint: 0.5, pathLength: 100_000)
+    XCTAssertEqual(long, Array(repeating: 10, count: 40))
+  }
+
+  func testStretchedDashesKeepTheirRatio() {
+    // 8 m cycles would be 20,000 spans on 80 km; 10,000 spans, still 3 parts dash to 1 gap.
+    XCTAssertEqual(dashLengths([6, 2], metresPerPoint: 1, pathLength: 80_000), [12, 4])
+  }
+
+  func testDashLengthsOnAZeroLengthLine() {
+    XCTAssertEqual(dashLengths([8, 8], metresPerPoint: 1, pathLength: 0), [8, 8])
+  }
 }

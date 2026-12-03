@@ -178,7 +178,10 @@ export type PolylineData = {
   color?: string;
   /** Stroke width in dp/pt. */
   width?: number;
-  /** Alternating dash and gap lengths in dp/pt. Solid when omitted. */
+  /**
+   * Alternating dash and gap lengths in dp/pt. Solid when omitted. On iOS, a line that would need
+   * more than about 10,000 dashes and gaps at the current zoom gets proportionally longer ones.
+   */
   dashPattern?: number[];
   geodesic?: boolean;
   zIndex?: number;

@@ -488,9 +488,10 @@ final class RNGoogleMapsView: ExpoView, @MainActor GMSMapViewDelegate {
     let solid = GMSStrokeStyle.solidColor(uiColor(fromARGB: data.color))
     let clear = GMSStrokeStyle.solidColor(.clear)
     let styles = data.dashPattern.indices.map { $0 % 2 == 0 ? solid : clear }
-    let lengths = data.dashPattern.map { NSNumber(value: $0 * metresPerPoint) }
     // Measured along the line as it is drawn: a geodesic polyline's segments are great circles.
-    polyline.spans = GMSStyleSpans(path, styles, lengths, data.geodesic ? .geodesic : .rhumb)
+    let kind: GMSLengthKind = data.geodesic ? .geodesic : .rhumb
+    let lengths = dashLengths(data.dashPattern, metresPerPoint: metresPerPoint, pathLength: path.length(of: kind))
+    polyline.spans = GMSStyleSpans(path, styles, lengths.map { NSNumber(value: $0) }, kind)
   }
 
 

@@ -1,6 +1,6 @@
 {
   "name": "@bounceapp/react-native-google-maps",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Lightweight Google Maps for React Native (iOS, Android, web)",
   "main": "build/index.js",
   "types": "build/index.d.ts",

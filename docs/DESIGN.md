@@ -204,6 +204,15 @@ Maps JS doesn't say what moved the camera, so on web `gesture` is `true` unless 
 started the move or the container was resized. A drag (`dragstart`) is always the user's, even
 when it joins a move a resize started, which then ends as a gesture.
 
+**iOS dashes are style spans in metres, capped at 10,000 per line.** `GMSPolyline` has no dash
+pattern, so the view sets one `GMSStyleSpan` per dash and gap, converted from points at the
+current zoom and redone when the zoom changes. Each span costs about 1 µs on the main thread, and
+a long line zoomed in would need hundreds of thousands. Past `maxDashSpans` (`Geometry.swift`)
+every dash and gap is stretched by the same factor, so the pattern keeps its proportions. Such a
+line's dashes then have a fixed length in metres and grow on screen as the map zooms in; on a line
+hundreds of kilometres long, a gap can be wider than the screen at street zoom. The cap is per
+line, not per map.
+
 Expo's built-in config (`ios.config.googleMapsApiKey`, `android.config.googleMaps.apiKey`) writes
 both native keys, so the config plugin doesn't touch them.
 

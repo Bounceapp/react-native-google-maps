@@ -74,6 +74,19 @@ func iconPointSize(imageSize: CGSize, width: Double, height: Double) -> CGSize {
   return CGSize(width: max(1, pointWidth), height: max(1, pointHeight))
 }
 
+/// Ceiling on style spans (one per dash or gap) per polyline. Setting them costs about 1 µs each
+/// on the main thread, and a long line zoomed in otherwise needs hundreds of thousands.
+let maxDashSpans = 10_000.0
+
+/// Dash and gap lengths in metres for `pattern` (points), stretched when the line would need more
+/// than `maxDashSpans`.
+func dashLengths(_ pattern: [Double], metresPerPoint: Double, pathLength: Double) -> [Double] {
+  let cycle = pattern.reduce(0, +) * metresPerPoint
+  let spans = cycle > 0 ? pathLength / cycle * Double(pattern.count) : 0
+  let stretch = max(1, spans / maxDashSpans)
+  return pattern.map { $0 * metresPerPoint * stretch }
+}
+
 // Web Mercator in points, 256 per tile at zoom 0, as the SDK draws it. Same maths as `padCenter`
 // in src/components/lib/fitBounds.ts (web) and in Android's CameraPadding.kt.
 

@@ -332,7 +332,7 @@ those today, react-native-maps is the better choice.
 | `appearAnimation: 'pop'` | fades and moves in, no scale (a new bitmap per frame flickers) | the SDK's own pop (`kGMSMarkerAnimationPop`): grows from the anchor, no fade | grows, fades and moves in (Web Animations API) |
 | `appearAnimation: 'fade'` | marker alpha (`ValueAnimator`), follows the animator duration scale | `GMSMarkerLayer` opacity (Core Animation) | content opacity (Web Animations API) |
 | `disappearAnimation: 'fade'` | marker alpha (`ValueAnimator`), follows the animator duration scale | `GMSMarkerLayer` opacity (Core Animation) | content opacity (Web Animations API) |
-| Polyline `dashPattern` | ✅ | ✅ (dash lengths are converted to metres at the current zoom and redone when it changes) | first dash/gap pair only |
+| Polyline `dashPattern` | ✅ | ✅ (dash lengths are converted to metres at the current zoom and redone when it changes; a line over about 10,000 dashes and gaps long at the current zoom gets longer dashes instead, as setting more takes too long) | first dash/gap pair only |
 | Polygon holes | either winding | either winding | either winding (react-native-google-maps reverses holes that wind like the outline) |
 
 Polylines, polygons and circles are not tappable on any platform: a tap on one is a map press
